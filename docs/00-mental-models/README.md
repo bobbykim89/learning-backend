@@ -21,3 +21,19 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 - [Time: UTC discipline, timezones, DST, monotonic vs wall clock, storing timestamps](time-and-timezones.md)
 - [Identifiers: auto-increment vs UUIDv4 vs UUIDv7/ULID — index locality and enumeration risk](identifier-strategies.md)
 - [Structured logging from day one (why `print`/`console.log` doesn't survive contact with prod)](structured-logging-basics.md)
+
+> `structured-logging-basics.md` covers why logs need structure and the shape of a log line; correlation IDs, sampling,
+> levels and cost at scale are
+> [Phase 7 — Structured logging, correlation/request IDs, log levels, sampling, cost control](../07-reliability-and-operations/logging-in-production.md).
+
+> `node-execution-model.md` covers the model you need to write correct Node code; event loop phases in detail, streams and backpressure are
+> [Phase 11 — Node internals](../11-advanced/node-internals.md).
+
+> `python-execution-model.md` covers the model you need to write correct Python concurrent code; `asyncio` internals and structured concurrency are
+> [Phase 11 — Python performance: `asyncio` internals](../11-advanced/python-async-internals.md).
+
+> `serialization-formats.md` covers compatibility rules across formats; applying them to a live RPC API is
+> [Phase 5 — gRPC and Protobuf](../05-api-design/grpc-and-protobuf.md).
+
+> `http-semantics.md` covers what the HTTP spec means by safe and idempotent methods; making an unsafe method idempotent with keys is
+> [Phase 5 — Idempotency for unsafe methods](../05-api-design/api-idempotency.md).

@@ -24,3 +24,10 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 - [Little's Law, queueing theory intuition, utilization vs latency curves](queueing-theory.md)
 - [Common wins: connection reuse, batching, N+1 elimination, payload size, compression](common-performance-wins.md)
 - [Knowing when _not_ to cache](when-not-to-cache.md)
+
+> `load-testing.md` covers modeling workloads and reading results; running them in the pipeline is
+> [Phase 9 — Load, soak, spike, and stress tests as part of the pipeline](../09-testing-and-quality/performance-tests-in-ci.md).
+
+> `common-performance-wins.md` lists N+1 elimination as one item on a checklist; the problem and ORM-level fixes are
+> [Phase 2 — The N+1 problem](../02-data/orms-and-access-layers/n-plus-one.md), and resolver-level causes and DataLoader are
+> [Phase 5 — GraphQL](../05-api-design/graphql-basics.md).

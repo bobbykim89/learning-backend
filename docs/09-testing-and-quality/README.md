@@ -19,3 +19,9 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 - [Static analysis: mypy/pyright strict, TypeScript strict mode, ruff, ESLint](static-analysis.md)
 - [Making illegal states unrepresentable with the type system](types-for-correctness.md)
 - [Test flakiness: causes, quarantine, and fixing rather than retrying](test-flakiness.md)
+
+> `contract-testing.md` covers verifying a contract between services; designing the contract is
+> [Phase 5 — OpenAPI-first design](../05-api-design/openapi-first-design.md).
+
+> `performance-tests-in-ci.md` covers running load tests in the pipeline; modeling workloads and reading results is
+> [Phase 4 — Load testing with k6 / Locust](../04-caching-and-performance/load-testing.md).

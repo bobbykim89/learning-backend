@@ -31,3 +31,16 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `graphql-basics.md` covers resolver-level N+1 and DataLoader; the storage shape those resolvers read from is
 > `jsonb-vs-normalized-columns.md`. See
 > [Phase 2 — Documents in a relational database](../02-data/modeling-patterns/jsonb-vs-normalized-columns.md).
+
+> `openapi-first-design.md` covers designing the contract; verifying it between services is
+> [Phase 9 — Contract testing between services](../09-testing-and-quality/contract-testing.md).
+
+> `graphql-basics.md` also links the other two N+1 topics: the problem and ORM-level fixes are
+> [Phase 2 — The N+1 problem](../02-data/orms-and-access-layers/n-plus-one.md), and N+1 as a checklist item is
+> [Phase 4 — Common wins](../04-caching-and-performance/common-performance-wins.md).
+
+> `grpc-and-protobuf.md` covers applying schema-evolution rules to a live RPC API; the compatibility rules across formats are
+> [Phase 0 — Serialization formats](../00-mental-models/serialization-formats.md).
+
+> `api-idempotency.md` covers making an unsafe method idempotent with keys; what the HTTP spec says idempotent means is
+> [Phase 0 — HTTP semantics in depth](../00-mental-models/http-semantics.md).

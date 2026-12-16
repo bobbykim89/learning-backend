@@ -24,3 +24,9 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `database-internals.md` covers how storage, WAL and the buffer pool deliver a DBMS's responsibilities;
 > `what-a-database-does.md` covers those responsibilities as a user sees them. See
 > [Phase 2 — What a relational database does for you](../02-data/relational-fundamentals/what-a-database-does.md).
+
+> `node-internals.md` covers event loop phases, streams and backpressure; the model needed to write correct code is
+> [Phase 0 — Node's execution model](../00-mental-models/node-execution-model.md).
+
+> `python-async-internals.md` covers `asyncio` internals and structured concurrency; the model needed to write correct code is
+> [Phase 0 — Python's execution model](../00-mental-models/python-execution-model.md).
