@@ -1,7 +1,7 @@
 # Decision Handbook Revision — Design
 
 **Date:** 2026-12-16
-**Status:** Approved
+**Status:** Approved (amended the same day: §6 gained two database topics at the owner's request)
 
 ## Intent
 
@@ -178,7 +178,9 @@ Then:
 
 ### 6. Curriculum fixes (one pass, now)
 
-**New topic.** Add to Phase 2 → Modeling patterns:
+**New topics.** Three bullets join the curriculum.
+
+*1. JSONB vs normalized columns.* Add to Phase 2 → Modeling patterns, as the last item:
 
 - Bullet: `Documents in a relational database: JSONB vs normalized columns`
 - Slug: `jsonb-vs-normalized-columns.md` (confirmed unused under `docs/`)
@@ -194,6 +196,34 @@ Then:
 The version-specific details in the first row (Postgres's out-of-line storage
 threshold, update behavior) go in the new topic's **Open questions / to
 verify** until checked against the Postgres docs.
+
+*2. What a relational database does.* Add to Phase 2 → Relational fundamentals,
+as the **first** item, because the rest of Phase 2 builds on it:
+
+- Bullet: `What a relational database does for you: the relational model, declarative SQL, and the DBMS's job`
+- Slug: `what-a-database-does.md` (confirmed unused)
+- Scope notes, both directions:
+
+| Other topic | Boundary |
+|---|---|
+| `02-data/beyond-relational/when-not-relational.md` | what-a-database-does: what the relational model and a DBMS give you (declarative queries, a planner, transactions, constraints, concurrent access). when-not-relational: when those guarantees aren't worth their cost |
+| `11-advanced/database-internals.md` | what-a-database-does: the DBMS's responsibilities as a user sees them. database-internals: how storage, WAL and the buffer pool deliver them |
+
+*3. Managed relational databases.* Add to Phase 8, directly after the
+`Simpler alternatives: ECS/Fargate, …` bullet. The choice is about operations
+(backups, failover, storage scaling, cost, lock-in), not the data model, so it
+sits with infrastructure. The decision index makes it findable from the database
+question.
+
+- Bullet: `Managed relational databases: self-hosted Postgres vs RDS vs Aurora — what you buy and what it costs`
+- Slug: `managed-databases.md` (confirmed unused)
+- Written under §2's "how to choose" rule; the products are examples.
+- Scope notes, both directions:
+
+| Other topic | Boundary |
+|---|---|
+| `10-scaling/distributed-sql.md` | managed-databases: hosting and operating a single-primary relational database. distributed-sql: databases that spread writes or storage across nodes to scale (Aurora appears in both, from these two angles) |
+| `07-reliability-and-operations/backups.md` | managed-databases: which backup and recovery features a managed offering includes and what they cost. backups: backup strategy and restore testing, whoever runs the database |
 
 **Overlap scope notes.** Pairs that cover adjacent ground get `>` scope notes
 in both folder READMEs, the way idempotency already does:
@@ -272,7 +302,7 @@ section to `docs/00-mental-models/README.md`.
 ## Verification
 
 - Every folder README link's text matches its root README bullet verbatim
-  (including the new JSONB bullet).
+  (including the three new bullets).
 - No slug appears twice under `docs/`.
 - Every link to an *existing* file resolves. Links to unwritten topics match
   a slug defined in some folder README.

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Turn the repository into a principles book that doubles as a decision handbook: revised conventions, a new JSONB topic, overlap scope notes, a light pass on Phase 0, a decision index, a Phase 0 chapter build, and updated reading guidance.
+**Goal:** Turn the repository into a principles book that doubles as a decision handbook: revised conventions, three new topics (JSONB vs normalized columns, what a relational database does, managed relational databases), overlap scope notes, a light pass on Phase 0, a decision index, a Phase 0 chapter build, and updated reading guidance.
 
 **Architecture:** Conventions change first (CLAUDE.md), so every later task writes against them. Curriculum edits come next (new bullet, scope notes). Then Phase 0 gets its `### What would change the answer` subsections, and the decision index is built from them. Reading guidance that links the index lands last, once the index exists.
 
@@ -45,7 +45,7 @@ find docs -name README.md -not -path 'docs/superpowers/*' -not -path docs/README
 wc -l < $S/b; diff $S/b $S/l && echo MATCH
 ```
 
-Before Task 2 it prints `265` then `MATCH`. From Task 2 on: `266` then `MATCH`.
+Before Task 2 it prints `265` then `MATCH`. From Task 2 on: `268` then `MATCH`.
 
 ## Global Constraints
 
@@ -54,7 +54,7 @@ Before Task 2 it prints `265` then `MATCH`. From Task 2 on: `266` then `MATCH`.
 - Slugs are globally unique under `docs/`. Format `^[a-z0-9]+(-[a-z0-9]+)*\.md$`, five words or fewer.
 - Never rename or reorder the seven template sections: `## What it is`, `## Why it exists (what came before)`, `## Smallest example`, `## Tradeoffs & when it's wrong`, `## Failure modes & operational cost`, `## Open questions / to verify`, `## Sources`.
 - The new subsection heading is exactly `### What would change the answer`, last in `## Tradeoffs & when it's wrong`, 3–6 bullets, each naming a fact about the reader's system **and** which way it points.
-- No new `- ` list items in the root README outside the phase bullet lists, and no new `- [` list items in folder READMEs other than the one JSONB topic link. Prose and `>` notes only. Both checks above count those patterns.
+- No new `- ` list items in the root README outside the phase bullet lists, and no new `- [` list items in folder READMEs other than the three new topic links from Task 2. Prose and `>` notes only. Both checks above count those patterns.
 - Version-specific claims (defaults, thresholds, flags, API names tied to a release) go in **Open questions / to verify**, never in a decision bullet or a decision index entry.
 - Scope notes use the existing form: a `>` blockquote after the topic list, naming the local slug in backticks, saying what it covers, and linking the other topic with the target's bullet as link text (see the end of `docs/02-data/modeling-patterns/README.md`).
 - Do not delete or reword existing root README prose. Additions only.
@@ -117,57 +117,75 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ---
 
-### Task 2: Add the JSONB topic and its scope notes
+### Task 2: Add the three new topics and their scope notes
 
 **Files:**
-- Modify: `README.md` (one bullet, under `### Modeling patterns`)
+- Modify: `README.md` (three bullets)
 - Modify: `docs/02-data/modeling-patterns/README.md`
 - Modify: `docs/02-data/relational-fundamentals/README.md`
 - Modify: `docs/02-data/orms-and-access-layers/README.md`
+- Modify: `docs/02-data/beyond-relational/README.md`
 - Modify: `docs/05-api-design/README.md`
+- Modify: `docs/07-reliability-and-operations/README.md`
+- Modify: `docs/08-infrastructure-and-delivery/README.md`
+- Modify: `docs/10-scaling/README.md`
+- Modify: `docs/11-advanced/README.md`
 
 **Interfaces:**
-- Consumes: scope note form (Global Constraints).
-- Produces: topic link `jsonb-vs-normalized-columns.md` in `docs/02-data/modeling-patterns/`, which Task 5 links from the decision index.
+- Consumes: scope note form (Global Constraints); spec §6 "New topics" for bullet text and boundary wording.
+- Produces: topic links `jsonb-vs-normalized-columns.md`, `what-a-database-does.md`, `managed-databases.md`, which Task 5 links from the decision index.
 
-Bullet text, exact: `Documents in a relational database: JSONB vs normalized columns`
+| Bullet (exact text) | Slug | Root README position | Folder README position |
+|---|---|---|---|
+| `Documents in a relational database: JSONB vs normalized columns` | `jsonb-vs-normalized-columns.md` | last under `### Modeling patterns`, after `- Hierarchies, graphs, and recursive queries in SQL` | `02-data/modeling-patterns/`, last topic link, before the existing `>` note |
+| `What a relational database does for you: the relational model, declarative SQL, and the DBMS's job` | `what-a-database-does.md` | **first** under `### Relational fundamentals` | `02-data/relational-fundamentals/`, first topic link |
+| `Managed relational databases: self-hosted Postgres vs RDS vs Aurora — what you buy and what it costs` | `managed-databases.md` | Phase 8, directly after `- Simpler alternatives: ECS/Fargate, …` | `08-infrastructure-and-delivery/`, directly after the `managed-platforms.md` link |
+
+Scope-note pairs, both directions, with the boundaries from spec §6. Paths go from the partner's README to the new topic:
+
+| New topic | Partner (README dir: slug) | Path from partner README |
+|---|---|---|
+| jsonb-vs-normalized-columns | `02-data/relational-fundamentals: data-types` | `../modeling-patterns/jsonb-vs-normalized-columns.md` |
+| jsonb-vs-normalized-columns | `02-data/relational-fundamentals: relational-modeling` | `../modeling-patterns/jsonb-vs-normalized-columns.md` |
+| jsonb-vs-normalized-columns | `02-data/orms-and-access-layers: n-plus-one` | `../modeling-patterns/jsonb-vs-normalized-columns.md` |
+| jsonb-vs-normalized-columns | `05-api-design: graphql-basics` | `../02-data/modeling-patterns/jsonb-vs-normalized-columns.md` |
+| what-a-database-does | `02-data/beyond-relational: when-not-relational` | `../relational-fundamentals/what-a-database-does.md` |
+| what-a-database-does | `11-advanced: database-internals` | `../02-data/relational-fundamentals/what-a-database-does.md` |
+| managed-databases | `10-scaling: distributed-sql` | `../08-infrastructure-and-delivery/managed-databases.md` |
+| managed-databases | `07-reliability-and-operations: backups` | `../08-infrastructure-and-delivery/managed-databases.md` |
 
 - [ ] **Step 1: Run the checks and see them fail**
 
 ```bash
-grep -c 'jsonb-vs-normalized-columns' docs/02-data/modeling-patterns/README.md \
-  docs/02-data/relational-fundamentals/README.md docs/02-data/orms-and-access-layers/README.md \
-  docs/05-api-design/README.md
-find docs -name 'jsonb-vs-normalized-columns.md' | grep . || echo SLUG-FREE
+n(){ grep -q "^>.*$2" docs/$1/README.md || echo "MISSING $1 -> $2"; }
+for s in jsonb-vs-normalized-columns what-a-database-does managed-databases; do
+  find docs -name "$s.md" | grep . && echo "TAKEN $s"; done
+n 02-data/modeling-patterns data-types; n 02-data/modeling-patterns relational-modeling
+n 02-data/modeling-patterns n-plus-one; n 02-data/modeling-patterns graphql-basics
+n 02-data/relational-fundamentals jsonb-vs-normalized-columns
+n 02-data/orms-and-access-layers jsonb-vs-normalized-columns; n 05-api-design jsonb-vs-normalized-columns
+n 02-data/relational-fundamentals when-not-relational; n 02-data/relational-fundamentals database-internals
+n 02-data/beyond-relational what-a-database-does; n 11-advanced what-a-database-does
+n 08-infrastructure-and-delivery distributed-sql; n 08-infrastructure-and-delivery backups
+n 10-scaling managed-databases; n 07-reliability-and-operations managed-databases
+echo DONE
 ```
 
-Plus BULLETCHECK. Expected: all four counts `0`; `SLUG-FREE`; BULLETCHECK prints `265`, `MATCH`.
+Then run BULLETCHECK. Expected: no `TAKEN` lines; 15 `MISSING` lines, then `DONE`; BULLETCHECK prints `265`, `MATCH`.
 
-- [ ] **Step 2: Add the bullet**
+- [ ] **Step 2: Add the three bullets** to the root README and their links to the folder READMEs, at the positions in the table.
 
-In `README.md`, insert the bullet as the last item under `### Modeling patterns`, after `- Hierarchies, graphs, and recursive queries in SQL`. In `docs/02-data/modeling-patterns/README.md`, insert the matching link as the last topic link, after the hierarchies link and before the existing `>` note:
-`- [Documents in a relational database: JSONB vs normalized columns](jsonb-vs-normalized-columns.md)`
-
-- [ ] **Step 3: Add scope notes in both directions**
-
-Four pairs, boundaries from the spec §6 JSONB table. In `docs/02-data/modeling-patterns/README.md`, add one `>` note (or one per pair) covering what `jsonb-vs-normalized-columns.md` owns against each partner. In each partner's README, add a `>` note pointing back. Partners and the link path from each partner README to the new topic:
-
-| Partner topic (README) | Path from partner README to new topic |
-|---|---|
-| `data-types.md` (`02-data/relational-fundamentals/`) | `../modeling-patterns/jsonb-vs-normalized-columns.md` |
-| `relational-modeling.md` (`02-data/relational-fundamentals/`) | `../modeling-patterns/jsonb-vs-normalized-columns.md` |
-| `n-plus-one.md` (`02-data/orms-and-access-layers/`) | `../modeling-patterns/jsonb-vs-normalized-columns.md` |
-| `graphql-basics.md` (`05-api-design/`) | `../02-data/modeling-patterns/jsonb-vs-normalized-columns.md` |
+- [ ] **Step 3: Add the scope notes** in both directions for all eight pairs.
 
 - [ ] **Step 4: Verify**
 
-Re-run Step 1's grep: modeling-patterns ≥ 5 (one link plus at least one mention per partner), each of the other three ≥ 1. Then run BULLETCHECK (expected `266`, `MATCH`) and LINKCHECK (expected `CLEAN`).
+Re-run Step 1: only `DONE`. BULLETCHECK: `268`, `MATCH`. LINKCHECK: `CLEAN`.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add README.md docs/02-data docs/05-api-design/README.md
-git commit -m "docs(02-data): add JSONB vs normalized columns topic
+git add README.md docs
+git commit -m "docs: add JSONB, what-a-database-does, and managed-databases topics
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -229,7 +247,7 @@ Add `>` notes after each README's topic list (after any notes already there), us
 
 - [ ] **Step 3: Verify**
 
-Re-run Step 1: only `DONE`. Then LINKCHECK: `CLEAN`. Then BULLETCHECK: `266`, `MATCH`.
+Re-run Step 1: only `DONE`. Then LINKCHECK: `CLEAN`. Then BULLETCHECK: `268`, `MATCH`.
 
 - [ ] **Step 4: Commit**
 
@@ -333,12 +351,16 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Modify: `docs/README.md` (one link)
 
 **Interfaces:**
-- Consumes: entry format from Task 1; the Phase 0 subsection set from Task 4; the JSONB slug from Task 2.
+- Consumes: entry format from Task 1; the Phase 0 subsection set from Task 4; the three slugs from Task 2.
 - Produces: `docs/decisions.md`, linked by Task 7 from the root README.
 
 File shape: `# Decision index`, a two-to-three sentence intro (what it's for; links may point at unwritten topics), then `## <Theme>` sections with entries in the format `- **<Question?>** — [<target bullet text or a short form>](<path>), …`. Paths are relative to `docs/`. Theme names are the builder's call; spec §3 lists candidates. Include only themes that have entries.
 
 Required entry, verbatim question: `**N+1 queries, or one big JSONB document?**`, linking `02-data/modeling-patterns/jsonb-vs-normalized-columns.md`, `02-data/orms-and-access-layers/n-plus-one.md`, `04-caching-and-performance/precomputation.md`, `05-api-design/graphql-basics.md`.
+
+Also required, verbatim questions:
+- `**Relational database, or something else, for this data?**`, linking `02-data/relational-fundamentals/what-a-database-does.md`, `02-data/beyond-relational/when-not-relational.md`, `02-data/beyond-relational/document-stores.md`, `02-data/beyond-relational/polyglot-persistence.md`.
+- `**Self-hosted Postgres, RDS, or Aurora?**`, linking `08-infrastructure-and-delivery/managed-databases.md`, `10-scaling/distributed-sql.md`, `07-reliability-and-operations/backups.md`.
 
 Then one or more entries per Phase 0 topic that has the subsection. Write each question from the decision that subsection informs, e.g. `identifier-strategies` → "Auto-increment integer or UUIDv7 for this table's primary key?"
 
@@ -346,14 +368,15 @@ Then one or more entries per Phase 0 topic that has the subsection. Write each q
 
 ```bash
 f=docs/decisions.md; [ -f $f ] || echo NOFILE
-grep -q 'N+1 queries, or one big JSONB document?' $f 2>/dev/null || echo NO-JSONB-ENTRY
+for q in 'N+1 queries, or one big JSONB document?' 'Relational database, or something else, for this data?' \
+  'Self-hosted Postgres, RDS, or Aurora?'; do grep -qF "$q" $f 2>/dev/null || echo "NO-ENTRY: $q"; done
 grep '^- ' $f 2>/dev/null | grep -v '^- \*\*[^*]*?\*\* — \[' && echo BAD-ENTRY-FORMAT
 for t in $(grep -l '^### What would change the answer$' docs/00-mental-models/*.md); do
   grep -q "00-mental-models/$(basename $t)" $f 2>/dev/null || echo "UNINDEXED $(basename $t)"; done
 grep -q '](decisions.md)' docs/README.md || echo NO-README-LINK
 ```
 
-Expected: `NOFILE`, `NO-JSONB-ENTRY`, 16 or 17 `UNINDEXED` lines, `NO-README-LINK`.
+Expected: `NOFILE`, three `NO-ENTRY` lines, 16 or 17 `UNINDEXED` lines, `NO-README-LINK`.
 
 - [ ] **Step 2: Write `docs/decisions.md`**
 
@@ -364,19 +387,19 @@ Add a `## Handbook` section between the intro and `## Phases`, holding one item:
 
 - [ ] **Step 4: Verify**
 
-Re-run Step 1: no output. Then LINKCHECK: `CLEAN`. Then confirm the README link count rose by exactly two over the starting 292 (one topic, one index link):
+Re-run Step 1: no output. Then LINKCHECK: `CLEAN`. Then confirm the README link count rose by exactly four over the starting 292 (three topics, one index link):
 
 ```bash
 grep -rhc '^- \[' docs --include=README.md | paste -sd+ | bc
 ```
 
-Expected: `294`.
+Expected: `296`.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add docs/decisions.md docs/README.md
-git commit -m "docs: add decision index, seeded with Phase 0 and N+1 vs JSONB
+git commit -m "docs: add decision index, seeded with Phase 0 and database decisions
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -408,7 +431,7 @@ Expected: `0`, `0`. Passing means `4` and `0`.
 
 - [ ] **Step 3: Verify**
 
-Re-run Step 1: `4`, `0`. Confirm `**Result:** _Not built yet._` is present. Run LINKCHECK (`CLEAN`) and BULLETCHECK (`266`, `MATCH`).
+Re-run Step 1: `4`, `0`. Confirm `**Result:** _Not built yet._` is present. Run LINKCHECK (`CLEAN`) and BULLETCHECK (`268`, `MATCH`).
 
 - [ ] **Step 4: Commit**
 
@@ -465,7 +488,7 @@ Expected: only `KEPT-INTERLEAVE`.
 
 ```bash
 # 1. bullets ↔ links verbatim
-BULLETCHECK                                   # expect 266, MATCH
+BULLETCHECK                                   # expect 268, MATCH
 # 2. slugs unique
 find docs -name README.md -not -path 'docs/superpowers/*' -exec grep -ohP '\]\(\K[a-z0-9-]+\.md(?=\))' {} + \
   | grep -v README.md | sort | uniq -d | grep . || echo UNIQUE
@@ -478,7 +501,7 @@ find . -maxdepth 3 \( -name package.json -o -name pyproject.toml -o -name requir
   -o -name '*.lock' -o -name Makefile \) -not -path './.git/*' | grep . || echo CLEAN
 ```
 
-(`BULLETCHECK` and `LINKCHECK` stand for the shared commands at the top of this plan.) Expected: `266`, `MATCH`, `UNIQUE`, `CLEAN`, `DONE`, no Phase 0 failures, `CLEAN`.
+(`BULLETCHECK` and `LINKCHECK` stand for the shared commands at the top of this plan.) Expected: `268`, `MATCH`, `UNIQUE`, `CLEAN`, `DONE`, no Phase 0 failures, `CLEAN`.
 
 - [ ] **Step 6: Commit**
 
@@ -503,7 +526,7 @@ Expected: the plan commit plus seven task commits.
 | §3 decision index | 1 (format), 5 (file), 7 (root link) |
 | §4 chapter build | 1 (format), 6 (Phase 0) |
 | §5 per-chapter workflow | 1 |
-| §6 JSONB topic + boundaries | 2 |
+| §6 three new topics + boundaries | 2 |
 | §6 overlap table | 3 |
 | §6 testing note | 7 |
 | §7 Phase 0 light pass | 4 |
