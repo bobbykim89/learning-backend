@@ -6,6 +6,10 @@ Progress lives in each topic file's `status:` frontmatter — see
 
 A link to a file that does not exist yet means the topic has not been studied.
 
+## Handbook
+
+- [Decision index](decisions.md) — start here when you're facing a decision
+
 ## Phases
 
 - [Phase 0 — Mental Models](00-mental-models/README.md) — what actually happens when a request arrives
