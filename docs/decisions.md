@@ -1,17 +1,14 @@
 # Decision index
 
-Start here when you are facing a decision rather than studying a topic. Each entry is a question as it tends to arrive, followed by the topics that inform it; each topic ends with a "What would change the answer" section naming the facts about your system that decide it. A link may point at a topic that has not been written yet; the slug is the naming contract, not a broken link.
+Start here when you are facing a decision rather than studying a topic. Each entry is a question as it tends to arrive, followed by the topics that inform it; topics that bear on a decision end their Tradeoffs section with a "What would change the answer" subsection naming the facts about your system that decide it. A link may point at a topic that has not been written yet; the slug is the naming contract, not a broken link.
 
 ## Data stores and modeling
 
-- **N+1 queries, or one big JSONB document?** — [JSONB vs normalized columns](02-data/modeling-patterns/jsonb-vs-normalized-columns.md), [The N+1 problem](02-data/orms-and-access-layers/n-plus-one.md), [Precomputation](04-caching-and-performance/precomputation.md), [GraphQL basics](05-api-design/graphql-basics.md)
+- **N+1 queries, or one big JSONB document?** — [JSONB vs normalized columns](02-data/modeling-patterns/jsonb-vs-normalized-columns.md), [The N+1 problem](02-data/orms-and-access-layers/n-plus-one.md), [Denormalized read models](04-caching-and-performance/precomputation.md), [GraphQL and DataLoader](05-api-design/graphql-basics.md), [Joins and LATERAL](02-data/relational-fundamentals/sql-beyond-crud.md)
 - **Relational database, or something else, for this data?** — [What a relational database does for you](02-data/relational-fundamentals/what-a-database-does.md), [When a relational DB is the wrong tool](02-data/beyond-relational/when-not-relational.md), [Document stores](02-data/beyond-relational/document-stores.md), [Polyglot persistence](02-data/beyond-relational/polyglot-persistence.md)
 - **Auto-increment integer or UUIDv7 for this table's primary key?** — [Identifiers](00-mental-models/identifier-strategies.md), [B-tree indexes](02-data/performance/btree-indexes.md)
 - **Store this timestamp as UTC, or as a local time plus a zone?** — [Time and timezones](00-mental-models/time-and-timezones.md), [Data types that matter](02-data/relational-fundamentals/data-types.md)
-- **Should this text field be normalized, and how long can it be?** — [Text encoding and Unicode](00-mental-models/text-encoding-and-unicode.md), [Keys and constraints](02-data/relational-fundamentals/keys-and-constraints.md)
-
-## Managed infrastructure
-
+- **Should this user-supplied text be Unicode-normalized before comparing, and is its length limit in characters or bytes?** — [Text encoding and Unicode](00-mental-models/text-encoding-and-unicode.md), [Keys and constraints](02-data/relational-fundamentals/keys-and-constraints.md)
 - **Self-hosted Postgres, RDS, or Aurora?** — [Managed relational databases](08-infrastructure-and-delivery/managed-databases.md), [Distributed SQL](10-scaling/distributed-sql.md), [Backups](07-reliability-and-operations/backups.md)
 
 ## Concurrency and runtimes

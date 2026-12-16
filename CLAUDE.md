@@ -48,7 +48,7 @@ Every folder has a `README.md` listing its topics as links. A link may point at
 a file that does not exist yet — that is the naming contract for a topic not yet
 studied, not a broken link to fix.
 
-Each phase README ends with a `## Chapter build` section (see Writing a chapter).
+Each phase README gets a `## Chapter build` section when its chapter is written (see Writing a chapter).
 
 Only Phase 2 and Phase 3 nest, because only they have `###` subsections in the
 root README. Do not invent subsections for the other phases.
@@ -110,6 +110,9 @@ updated: YYYY-MM-DD
 
 ## Sources
 ```
+
+The `### What would change the answer` subsection is conditional: include it only
+if the topic bears on a decision, and delete the heading otherwise.
 
 `phase:` is the numbered phase folder — `02-data`, not `performance`. A topic inside a
 Phase 2 or Phase 3 subsection adds a second field naming that subfolder:
@@ -179,8 +182,8 @@ reasoning and the evidence — the decisions, the failures, and the numbers.
 `docs/decisions.md` is the way into the book when it is used as a handbook; the
 phases are the way through it as a course.
 
-- Entries are grouped under `##` theme headings (Data modeling, Querying,
-  Consistency, API shape, Caching, Async work, and so on), not by phase, because
+- Entries are grouped under `##` theme headings (Data stores and modeling,
+  Concurrency and runtimes, Network and protocols, API shape, Observability), not by phase, because
   a decision routinely spans several phases.
 - Each entry is a decision phrased the way it arrives, as a question, followed by
   links to the topics that inform it.
@@ -191,6 +194,10 @@ phases are the way through it as a course.
   - **N+1 queries, or one big JSONB document?** — [JSONB vs normalized columns](02-data/modeling-patterns/jsonb-vs-normalized-columns.md), [The N+1 problem](02-data/orms-and-access-layers/n-plus-one.md)
   ```
 
+- Reuse an existing `##` heading in `docs/decisions.md` before adding a new one.
+  Extend an existing entry's links rather than adding a second phrasing of the
+  same question. Every topic with a `### What would change the answer`
+  subsection appears in at least one entry.
 - Link targets come from slugs the folder READMEs already define. Links to topics
   not yet written are allowed; that is the naming contract again.
 - Version-specific claims do not go in entries.
@@ -206,6 +213,11 @@ A chapter is one phase. Before writing it:
 2. **Overlap check.** For each topic that touches another phase's topic, decide
    the boundary and record it as a scope note in both folder READMEs, using a `>`
    blockquote that names the local slug in backticks and links the other topic.
+   Cross-phase links use `Phase N — <bullet or short form>` as link text;
+   same-phase links drop the prefix (see `docs/02-data/modeling-patterns/README.md`).
+   Order within a README: topic list, then `>` scope notes, then `## Chapter
+   build` last. A scope note added to a README that already has a chapter build
+   goes above the build.
    Whoever writes the chapter sets the boundary, and the owner sees it when
    reviewing the chapter. There is no separate sign-off.
 

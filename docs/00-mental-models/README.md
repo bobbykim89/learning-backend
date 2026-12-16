@@ -42,17 +42,20 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 **Build:** One small HTTP server, written twice, once in Python (`asyncio`-based)
 and once in Node. Each exposes a `/ping` endpoint that returns immediately and a
-`/work` endpoint that does about 200 ms of synchronous CPU work inline, such as
-hashing in a tight loop or parsing a large JSON string. Run each server as a
+`/work` endpoint that does about 200 ms of synchronous CPU work inline. In the Python
+server, make it a pure-Python loop, so that offloading to a thread does not fix it
+(see [Python's execution model](python-execution-model.md)); in Node, hashing in a
+tight loop or parsing a large JSON string will do. Run each server as a
 single worker. Drive it with a load tool of your choice (`wrk`, `hey`, `autocannon`
 or `k6` are examples) at a fixed concurrency, with `/work` and `/ping` requests
 mixed. Record `/ping` latency percentiles, and record loop delay measured inside
 the process. Then fix the blocking in each runtime by offloading the work to a worker
-thread or process, and measure again under the same load. Keep the load shape
+process (or, in Node, a worker thread), and measure again under the same load. Keep the load shape
 identical across all runs: 50 concurrent connections, 10% of requests to `/work`,
 60 seconds per run, plus a baseline run of pure `/ping` with no `/work` traffic.
-As an optional follow-up, run the unfixed server with several workers and fire a
-few concurrent `/work` calls, to see that they still stall every worker.
+As an optional follow-up, run the unfixed server with several workers and fire at
+least as many concurrent `/work` calls as workers, to see that they still stall every worker. `wsgi-asgi-and-clustering` earns
+`practiced` only if the follow-up is done.
 
 **Exercises:** The build puts [Blocking the event loop](blocking-the-event-loop.md)
 into practice end to end, causing it, detecting it and fixing it. It uses

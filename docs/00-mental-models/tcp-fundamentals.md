@@ -181,7 +181,8 @@ nothing.
   below the shortest idle timeout in the path.
 - **How many idle connections do you hold?** Aggressive keepalive probes detect
   dead peers quickly, at the cost of traffic on every idle connection — at a
-  hundred thousand idle connections, not nothing.
+  hundred thousand idle connections, not nothing. With few idle connections,
+  aggressive probing is cheap; with very many, it is a real cost.
 
 ## Failure modes & operational cost
 

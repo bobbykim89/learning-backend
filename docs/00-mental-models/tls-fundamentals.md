@@ -206,8 +206,8 @@ issuance cannot be automated, because then you have merely shortened the fuse.
 - **Is the internal network trusted-ish, and does operational simplicity
   matter?** Then terminating at the edge is right, conceding a plaintext internal
   hop and a second parser that must agree with yours.
-- **Is this a high-threat context?** Only then is certificate pinning worth
-  considering: it defeats a compromised CA, and breaks your service when you
+- **Is this a high-threat context?** Certificate pinning is rarely worth it outside
+  high-threat contexts: it defeats a compromised CA, and breaks your service when you
   rotate — for clients you cannot update, such as mobile apps in the field.
 - **Is the request idempotent?** 0-RTT saves a round trip and admits replay: right
   for idempotent GETs, wrong for anything that mutates.

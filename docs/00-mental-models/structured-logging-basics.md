@@ -200,8 +200,7 @@ decision per trace rather than per line so a sampled trace is not half-missing.
 every call site changes, and old logs remain unqueryable — which is the argument for
 doing it first. The counter-argument is honest: for a small service with one
 instance and no aggregation tooling, `print` is enough, and a JSON formatter is
-ceremony. What decides it: whether you will ever run more than one instance, and
-whether anyone will need to answer a question about yesterday.
+ceremony.
 
 ### What would change the answer
 
