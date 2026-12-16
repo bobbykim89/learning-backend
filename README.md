@@ -65,6 +65,7 @@ The single highest-leverage area. Most backend performance problems are database
 
 ### Relational fundamentals
 
+- What a relational database does for you: the relational model, declarative SQL, and the DBMS's job
 - Relational modeling: normalization to 3NF, and deliberate denormalization
 - Keys and constraints: primary, foreign, unique, check, NOT NULL — pushing invariants to the DB
 - Data types that matter: numeric vs float for money, `timestamptz`, JSONB, arrays, enums
@@ -115,6 +116,7 @@ The single highest-leverage area. Most backend performance problems are database
 - Multi-tenancy: shared schema vs schema-per-tenant vs DB-per-tenant, and row-level security
 - Idempotency keys and exactly-once request handling
 - Hierarchies, graphs, and recursive queries in SQL
+- Documents in a relational database: JSONB vs normalized columns
 
 ### Beyond relational
 
@@ -298,6 +300,7 @@ Not a checklist to bolt on. A design constraint that shapes every layer.
 - Orchestration concepts: pods, deployments, services, ingress, configmaps, secrets
 - Resource requests/limits, autoscaling (HPA), OOM kills, CPU throttling
 - Simpler alternatives: ECS/Fargate, Fly.io, Render, Railway — and when they're the right call
+- Managed relational databases: self-hosted Postgres vs RDS vs Aurora — what you buy and what it costs
 - Serverless: cold starts, execution limits, connection pooling problems, cost model
 - Load balancers L4 vs L7, reverse proxies (Nginx, Caddy, Envoy), service mesh overview
 - Networking: VPCs, subnets, security groups, private links, egress control

@@ -20,3 +20,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 - [Buy vs build, and evaluating vendors and open-source dependencies](buy-vs-build.md)
 - [Writing RFCs and design docs; running a design review](rfcs-and-design-docs.md)
 - [System design practice: sketching, estimating, and defending tradeoffs out loud](system-design-practice.md)
+
+> `database-internals.md` covers how storage, WAL and the buffer pool deliver a DBMS's responsibilities;
+> `what-a-database-does.md` covers those responsibilities as a user sees them. See
+> [Phase 2 — What a relational database does for you](../02-data/relational-fundamentals/what-a-database-does.md).

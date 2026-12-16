@@ -27,3 +27,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `api-idempotency.md` covers the request-handling contract; the storage-side
 > treatment lives in [Phase 2 — Idempotency keys](../02-data/modeling-patterns/idempotency-keys.md).
+
+> `graphql-basics.md` covers resolver-level N+1 and DataLoader; the storage shape those resolvers read from is
+> `jsonb-vs-normalized-columns.md`. See
+> [Phase 2 — Documents in a relational database](../02-data/modeling-patterns/jsonb-vs-normalized-columns.md).
