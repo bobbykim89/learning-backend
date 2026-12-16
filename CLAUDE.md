@@ -8,7 +8,7 @@ package manifests, no build step. Code examples live inline in `.md` files as
 fenced blocks.
 
 The root `README.md` is the curriculum: twelve phases (Phase 0–11) plus six
-capstone projects, 265 topic bullets, each scoped to one 30–90 minute study
+capstone projects, 268 topic bullets, each scoped to one 30–90 minute study
 session. The `docs/` tree mirrors that curriculum exactly.
 
 This is a principles book first, and a decision handbook afterwards. It is read

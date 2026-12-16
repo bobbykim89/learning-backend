@@ -25,3 +25,6 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `performance-tests-in-ci.md` covers running load tests in the pipeline; modeling workloads and reading results is
 > [Phase 4 — Load testing with k6 / Locust](../04-caching-and-performance/load-testing.md).
+
+> The first five topics here (test strategy through database testing) pair with Phase 1; see
+> [Phase 1 — Architecture](../01-architecture/README.md).

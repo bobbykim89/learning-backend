@@ -25,3 +25,6 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 - [When to split a service — and the strong case for _not_ doing microservices yet](when-to-split-a-service.md)
 - [Middleware/interceptor pipelines: cross-cutting concerns done right](middleware-pipelines.md)
 - [Writing an Architecture Decision Record (ADR) — capturing tradeoffs, not just choices](architecture-decision-records.md)
+
+> The first five Phase 9 topics (test strategy through database testing) pair with Phase 1; see
+> [Phase 9 — Testing and Quality](../09-testing-and-quality/README.md).

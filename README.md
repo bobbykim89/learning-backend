@@ -5,6 +5,8 @@ Primary languages: **Python** and **TypeScript/Node**.
 
 **How to use this:** each bullet is scoped to be one focused study session (30–90 min). Work top-down within a phase, but phases 3–5 can be interleaved once Phase 2 is solid. Prompt patterns for AI-assisted study are at the bottom.
 
+Read a chapter, then do its chapter build: the small thing to build with it. When you are facing a decision rather than studying a topic, start at [docs/decisions.md](docs/decisions.md). The first five Phase 9 topics (test strategy, test doubles, unit testing, integration testing, database testing) can be read alongside Phase 1.
+
 ---
 
 ## Phase 0 — Mental Models: What Actually Happens When a Request Arrives
@@ -406,4 +408,4 @@ The failure mode of AI-assisted learning is receiving fluent summaries and mista
 
 **Guardrails:** ask for the failure modes and the operational cost of anything before adopting it. Ask "what would change your answer?" Verify anything version-specific against primary docs — library APIs and defaults drift, and confident-sounding detail is where models are least reliable.
 
-**Track it:** set `status: practiced` in the topic doc's frontmatter, but only after you've built something with the concept, not after reading about it.
+**Track it:** set `status: practiced` in the topic doc's frontmatter, but only after you've built something with the concept, not after reading about it. A chapter's build is the usual way to earn `status: practiced`.
