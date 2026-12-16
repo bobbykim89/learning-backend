@@ -2,7 +2,7 @@
 title: Structured logging from day one
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -202,6 +202,29 @@ doing it first. The counter-argument is honest: for a small service with one
 instance and no aggregation tooling, `print` is enough, and a JSON formatter is
 ceremony. What decides it: whether you will ever run more than one instance, and
 whether anyone will need to answer a question about yesterday.
+
+### What would change the answer
+
+- **Will you ever run more than one instance?** If so, structure from day one:
+  unstructured lines make aggregation across instances impossible, and
+  retrofitting changes every call site and leaves old logs unqueryable. For a
+  small service with one instance and no aggregation tooling, `print` is enough.
+- **Will anyone need to answer a question about yesterday?** If so, emit records
+  a query engine can answer from, not sentences for `grep`.
+- **Is the output read in a terminal during local development, or shipped from a
+  deployed environment?** Pretty-print in development and emit JSON lines in
+  every deployed environment — with the same content in both, or you will debug a
+  format you never actually run.
+- **Does one user action cross several services, or do requests run
+  concurrently?** Then every line needs a `trace_id` / `request_id`: without a
+  shared identifier there is no way to assemble the story, and interleaved lines
+  from different requests cannot be separated.
+- **Do you only ever aggregate the value?** Then it is a metric, not a log line.
+  Logging what should have been a counter is the most common source of runaway
+  logging bills; log when you need detail about one specific request.
+- **Is volume high enough that logging every request costs too much?** Then
+  sample: successes aggressively, all errors kept, decided per trace rather than
+  per line so a sampled trace is not half-missing.
 
 ## Failure modes & operational cost
 

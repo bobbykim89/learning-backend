@@ -2,7 +2,7 @@
 title: HTTP semantics in depth
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -238,8 +238,21 @@ the cost of requiring the whole representation and risking clobbering concurrent
 edits. `PATCH` sends less and is not idempotent, so it needs an idempotency key or
 a precondition to be retry-safe.
 
-What would change these answers: who the clients are, and whether anything between
-you and them acts on the semantics.
+### What would change the answer
+
+- **Who is the primary client?** If it is a single team's mobile app, convention
+  beats precision: clients frequently mishandle anything beyond
+  `200`/`400`/`500`. If the API is public, precision wins.
+- **Does anything between you and the clients act on the semantics — shared
+  infrastructure, retry layers, caches?** If so, use precise codes, since a `429`
+  is understood by every retry layer, and never a `200` with an error body,
+  which caches will store and retry logic will treat as success.
+- **Is the existence of a resource itself sensitive?** If so, answer a forbidden
+  resource with `404`, which resists enumeration but lies to legitimate clients.
+  If not, `403` is honest and makes authorisation easier to debug.
+- **Will writes be retried?** `PUT` is safely retryable but requires the whole
+  representation and risks clobbering concurrent edits. `PATCH` sends less but
+  needs an idempotency key or a precondition to be retry-safe.
 
 ## Failure modes & operational cost
 

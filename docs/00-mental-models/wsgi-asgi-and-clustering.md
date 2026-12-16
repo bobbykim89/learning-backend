@@ -2,7 +2,7 @@
 title: WSGI vs ASGI, and clustering
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -191,8 +191,25 @@ breaks any design that assumed one process: in-memory caches, in-memory rate
 limiters, in-memory session stores, module-level counters, scheduled jobs that
 now run N times.
 
-What would change these choices: connection count, whether any dependency lacks
-an async driver, and whether the request path holds CPU work.
+### What would change the answer
+
+- **How many connections, and are any long-lived?** Ordinary request-response
+  services fit WSGI. High connection counts — where a worker per concurrent
+  request is too expensive — and streaming, WebSockets, or fan-out patterns fit
+  ASGI.
+- **Does any dependency lack an async driver?** If so, ASGI is wrong: one
+  blocking call degrades every connection on that worker. Under WSGI any library
+  works.
+- **Does the request path hold CPU work?** If so, workers ≈ cores; more workers
+  than cores adds context switching and memory, not throughput.
+- **How many requests must be in flight at once (throughput × latency)?** Under
+  sync WSGI each worker gives one, so cover the number with workers or with
+  threads per worker. Under ASGI one worker holds them all, and workers ≈ cores
+  for parallelism. Either way, connection pools multiply by worker count.
+- **Does the design assume one process — in-memory caches, rate limiters,
+  session stores, module-level counters, scheduled jobs?** If so, clustering,
+  otherwise right nearly always, silently breaks it: caches disagree, rate limits
+  are N times looser, and scheduled jobs run N times.
 
 ## Failure modes & operational cost
 

@@ -2,7 +2,7 @@
 title: Serialization formats
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -161,10 +161,25 @@ discipline that must be enforced by review rather than by the compiler.
 that wrote them, because reader/writer resolution is designed for exactly that. It
 is wrong for request-response APIs, where the registry dependency buys nothing.
 
-What would change any of these: volume, retention, and who controls the consumers.
-Not benchmark tables. If the data is read by people or by clients you do not
-deploy, readability usually wins; if it is high-volume machine-to-machine and
-retained, schemas win.
+### What would change the answer
+
+Not benchmark tables:
+
+- **Who controls the consumers?** If the data is read by people or by clients you
+  do not deploy, readability usually wins: JSON, which needs no tooling on the
+  client. Protobuf is wrong there, because consumers cannot read the bytes
+  without your schema.
+- **What is the volume?** Low-to-moderate volume suits JSON. High-volume internal
+  service-to-service traffic favours protobuf, at the cost of a build step,
+  generated code, and an evolution discipline enforced by review.
+- **How long is the data retained?** If records outlive the code that wrote them
+  — data pipelines, event logs — schemas win, and Avro's reader/writer resolution
+  is designed for exactly that. For request-response APIs its registry dependency
+  buys nothing.
+- **Do you want schemalessness with fewer bytes — a cache payload, an internal
+  RPC where both ends ship together?** MessagePack / CBOR fit there. They are wrong
+  as a public API format, because you impose a decoder on every client for a
+  modest saving.
 
 ## Failure modes & operational cost
 

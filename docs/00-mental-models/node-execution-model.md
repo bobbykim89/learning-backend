@@ -2,7 +2,7 @@
 title: Node's execution model
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -164,9 +164,26 @@ isolation, and is generally the first thing to reach for. It is wrong as a
 substitute for fixing blocking code: N processes each blockable by one bad request
 just raises the number of bad requests needed to stall the service.
 
-What would change these: payload sizes, and whether the CPU work is bounded. A
-100 ms CPU step at low traffic is invisible; the same step at 200 requests per
-second is an outage.
+### What would change the answer
+
+- **Does meaningful computation sit in the request path?** If not — an I/O-bound
+  service with many connections — the single-threaded loop is right, and it rules
+  out data races by construction. If it does, the loop is wrong for it, and the
+  failure is a stalled process, not a slow endpoint.
+- **Is the CPU work bounded?** Bounded work — hashing, image processing, parsing
+  large payloads — belongs in `worker_threads`. Unbounded work, such as
+  catastrophic regex backtracking on user input, cannot be interrupted by the
+  runtime; a failed health check and a killed process is the only remedy.
+- **How large are the payloads?** `JSON.parse` and `JSON.stringify` are fully
+  synchronous and proportional to size, so a large body is a global stall. And if
+  the work needs constant access to large shared state, `worker_threads` is
+  wrong, because the structured-clone copy can exceed the computation.
+- **How much traffic hits the CPU step?** A 100 ms CPU step at low traffic is
+  invisible; the same step at 200 requests per second is an outage.
+- **Do you need all cores or crash isolation?** Then `cluster` / multiple
+  processes is generally the first thing to reach for — but not as a substitute
+  for fixing blocking code, since N processes only raise the number of bad
+  requests needed to stall the service.
 
 ## Failure modes & operational cost
 

@@ -2,7 +2,7 @@
 title: TCP fundamentals
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -160,6 +160,28 @@ handling connections that died silently.
 **Aggressive keepalive probes.** Detect dead peers quickly, at the cost of traffic
 on every idle connection — which at a hundred thousand idle connections is not
 nothing.
+
+### What would change the answer
+
+- **Do you need every byte in order, or does timeliness beat completeness?**
+  Every byte in order — most application traffic — means TCP. Live audio and
+  video, where a retransmitted frame arrives too late to matter, means UDP, as
+  does building your own reliability with different tradeoffs, which is what
+  QUIC does.
+- **Are your writes small and latency-sensitive?** If so — interactive
+  request-response — turn Nagle off with `TCP_NODELAY`, at the cost of more,
+  smaller packets. For bulk transfer, leave it on.
+- **Do you open connections at a high rate?** Then reuse them: reuse skips the
+  handshake, inherits a warmed congestion window, and avoids ephemeral port
+  exhaustion on the client. It costs a held file descriptor per idle connection
+  and requires handling connections that died silently.
+- **Is there a NAT device, cloud load balancer, or firewall in the path?** Then
+  idle connections may be dropped silently long before default TCP keepalive
+  probes begin: use application-level heartbeats, or a keepalive interval well
+  below the shortest idle timeout in the path.
+- **How many idle connections do you hold?** Aggressive keepalive probes detect
+  dead peers quickly, at the cost of traffic on every idle connection — at a
+  hundred thousand idle connections, not nothing.
 
 ## Failure modes & operational cost
 

@@ -2,7 +2,7 @@
 title: HTTP/1.1 vs HTTP/2 vs HTTP/3
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -144,8 +144,23 @@ between your own services can be worthwhile for gRPC-style workloads, where
 multiplexing many concurrent calls over one connection genuinely matters — that
 is why gRPC is built on h2.
 
-What would change these answers: loss rate, resource count and size, and whether
-clients are mobile. Not general "newer is better" reasoning.
+### What would change the answer
+
+Not general "newer is better" reasoning:
+
+- **What is the loss rate on the path?** On high-loss links HTTP/2 is worse than
+  several parallel HTTP/1.1 connections, because one loss stalls every stream;
+  HTTP/3 is right there. On a clean, low-loss datacentre path HTTP/3 is not a
+  meaningful win — and that is where backend-to-backend traffic lives.
+- **How many resources, and how large?** Many small resources favour HTTP/2: one
+  handshake, one warmed congestion window, compressed headers. For a single large
+  download it is roughly neutral, because multiplexing buys nothing.
+- **Are the clients mobile?** Mobile networks and connection migration favour
+  HTTP/3, at the cost of more CPU and weaker tooling. Because some networks block
+  or throttle UDP on 443, h3 must always be able to fall back.
+- **Do your own services make many concurrent calls to each other, gRPC-style?**
+  If so, end-to-end h2 can be worthwhile. If not, terminating at the edge keeps
+  your backend simple and makes protocol support someone else's problem.
 
 ## Failure modes & operational cost
 

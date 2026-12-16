@@ -2,7 +2,7 @@
 title: Identifier strategies
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -166,9 +166,27 @@ manage node identifiers. It is wrong when you cannot guarantee unique node IDs o
 sane clock, because both duplicate IDs and ID regression follow from getting those
 wrong.
 
-What would change the answer: table size and write rate, whether the ID is public,
-whether creation time is sensitive, and whether the database clusters on the
-primary key.
+### What would change the answer
+
+- **How large is the table, and how write-heavy?** A large, write-heavy table
+  should not take a UUIDv4 primary key: random keys cost more I/O, a bigger index,
+  and a worse cache hit rate once the index no longer fits in memory. Use a
+  sequential or time-prefixed key. A small or read-heavy table can ignore index
+  locality.
+- **Is the ID public?** If it appears in URLs or APIs, auto-increment is wrong:
+  it lets an attacker walk your data and discloses volume. Use an opaque ID —
+  UUIDv7/ULID by default, or two identifiers, a sequential one internally and an
+  opaque one outside. Opacity is not authorisation either way.
+- **Is creation time sensitive?** If so, UUIDv7/ULID is wrong, because anyone
+  holding an ID learns when the row was created and two IDs give your creation
+  rate. UUIDv4 leaks nothing.
+- **Does the database cluster on the primary key, like MySQL's InnoDB?** If so,
+  random keys scatter the data itself and not merely an index, which makes
+  UUIDv4 especially wrong as the key.
+- **Must clients or many nodes create IDs without asking a central authority —
+  offline creation, sharding?** If so, auto-increment is wrong without a
+  coordination scheme. Snowflake-style fits when 8 bytes matters at high volume,
+  but only if you can guarantee unique node IDs and a sane clock.
 
 ## Failure modes & operational cost
 
