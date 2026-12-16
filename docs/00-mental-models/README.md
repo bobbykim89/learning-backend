@@ -37,3 +37,35 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `http-semantics.md` covers what the HTTP spec means by safe and idempotent methods; making an unsafe method idempotent with keys is
 > [Phase 5 — Idempotency for unsafe methods](../05-api-design/api-idempotency.md).
+
+## Chapter build
+
+**Build:** One small HTTP server, written twice, once in Python (`asyncio`-based)
+and once in Node. Each exposes a `/ping` endpoint that returns immediately and a
+`/work` endpoint that does about 200 ms of synchronous CPU work inline, such as
+hashing in a tight loop or parsing a large JSON string. Run each server as a
+single worker. Drive it with a load tool of your choice (`wrk`, `hey`, `autocannon`
+or `k6` are examples) at a fixed concurrency, with `/work` and `/ping` requests
+mixed. Record `/ping` latency percentiles, and record loop delay measured inside
+the process. Then fix the blocking in each runtime, by moving the work to a worker
+thread or process, or by running more workers, and measure again under the same
+load. Keep the load shape identical between the two runs.
+
+**Exercises:** The build puts [Blocking the event loop](blocking-the-event-loop.md)
+into practice end to end, causing it, detecting it and fixing it. It uses
+[CPU-bound vs I/O-bound](cpu-bound-vs-io-bound.md) to decide which kind of work
+`/work` is and which fix suits it, and
+[Python's execution model](python-execution-model.md) and
+[Node's execution model](node-execution-model.md) to explain why the same fault
+looks different in each runtime. The worker-count variant of the fix is the
+subject of [WSGI vs ASGI and Node clustering](wsgi-asgi-and-clustering.md).
+
+**Done when:** For each runtime you have a before and after table, recorded in
+Result, of `/ping` p50 and p99 latency and in-process loop delay p99, all taken at
+the same concurrency (pick one level, for example 50 concurrent connections, and
+hold it). The "before" `/ping` p99 is at least several times the "after" figure
+for both runtimes, or you have written down why it was not. You have also stated,
+in one sentence per runtime, which fix you chose and what it costs (memory, extra
+processes, or serialisation overhead).
+
+**Result:** _Not built yet._
