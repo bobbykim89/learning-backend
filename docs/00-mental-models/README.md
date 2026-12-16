@@ -47,9 +47,12 @@ hashing in a tight loop or parsing a large JSON string. Run each server as a
 single worker. Drive it with a load tool of your choice (`wrk`, `hey`, `autocannon`
 or `k6` are examples) at a fixed concurrency, with `/work` and `/ping` requests
 mixed. Record `/ping` latency percentiles, and record loop delay measured inside
-the process. Then fix the blocking in each runtime, by moving the work to a worker
-thread or process, or by running more workers, and measure again under the same
-load. Keep the load shape identical between the two runs.
+the process. Then fix the blocking in each runtime by offloading the work to a worker
+thread or process, and measure again under the same load. Keep the load shape
+identical across all runs: 50 concurrent connections, 10% of requests to `/work`,
+60 seconds per run, plus a baseline run of pure `/ping` with no `/work` traffic.
+As an optional follow-up, run the unfixed server with several workers and fire a
+few concurrent `/work` calls, to see that they still stall every worker.
 
 **Exercises:** The build puts [Blocking the event loop](blocking-the-event-loop.md)
 into practice end to end, causing it, detecting it and fixing it. It uses
@@ -57,15 +60,16 @@ into practice end to end, causing it, detecting it and fixing it. It uses
 `/work` is and which fix suits it, and
 [Python's execution model](python-execution-model.md) and
 [Node's execution model](node-execution-model.md) to explain why the same fault
-looks different in each runtime. The worker-count variant of the fix is the
-subject of [WSGI vs ASGI and Node clustering](wsgi-asgi-and-clustering.md).
+looks different in each runtime. The optional follow-up, where more workers
+only raise the number of concurrent bad requests needed to stall the service, draws
+on [WSGI vs ASGI and Node clustering](wsgi-asgi-and-clustering.md).
 
-**Done when:** For each runtime you have a before and after table, recorded in
-Result, of `/ping` p50 and p99 latency and in-process loop delay p99, all taken at
-the same concurrency (pick one level, for example 50 concurrent connections, and
-hold it). The "before" `/ping` p99 is at least several times the "after" figure
-for both runtimes, or you have written down why it was not. You have also stated,
-in one sentence per runtime, which fix you chose and what it costs (memory, extra
-processes, or serialisation overhead).
+**Done when:** For each runtime, Result holds three `/ping` p99 figures taken
+at the load shape above: the pure-`/ping` baseline, the before-fix run, and the
+after-fix run. The before-fix p99 is clearly worse than the baseline, and the
+after-fix p99 is within about 2x the baseline. Loop delay p99 from inside the
+process is recorded for the before and after runs. You have also stated, in one
+sentence per runtime, what the offload costs (memory, extra processes, or
+serialisation overhead).
 
 **Result:** _Not built yet._
