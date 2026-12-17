@@ -32,3 +32,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `monolith-to-services.md` covers coupling, team topology and transaction boundaries once splitting is on the table; the case against splitting early, and the signals that change it, is
 > [Phase 1 — When to split a service](../01-architecture/when-to-split-a-service.md).
+
+> `tenant-isolation-and-fairness.md` covers noisy neighbours and fair resource sharing; `multi-tenancy.md`
+> covers where tenant data lives and row-level security. See [Phase 2 —
+> Multi-tenancy](../02-data/modeling-patterns/multi-tenancy.md).

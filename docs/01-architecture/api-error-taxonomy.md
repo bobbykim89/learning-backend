@@ -173,7 +173,7 @@ Routes throw `HttpError` for request-level failures, such as
 `throw new HttpError(400, "malformed cursor")`. Malformed JSON is handled by an
 earlier middleware. `Problem` is the type above. Domain failures are thrown
 classes here; with the `RedeemError` union of [Error design](error-design.md),
-`toProblem` switches on `kind`.
+`toProblem` would switch on `kind`.
 
 ```typescript
 // lib/httpError.ts

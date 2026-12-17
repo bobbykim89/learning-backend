@@ -27,3 +27,31 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 
 > `jsonb-vs-normalized-columns.md` covers the storage shape that GraphQL resolvers read from. `graphql-basics.md`
 > covers resolver-level N+1 and DataLoader; see [Phase 5 — GraphQL](../../05-api-design/graphql-basics.md).
+
+> `soft-deletes.md` covers the modeling tradeoff of hiding rows; `compliance-basics.md` covers when the law
+> requires the data actually gone. See [Phase 3 — Compliance
+> orientation](../../03-security/data-protection-and-operations/compliance-basics.md).
+
+> `audit-trails-and-temporal-data.md` covers history tables and temporal data as part of the model;
+> `audit-logging.md` covers security audit logs (what to record, tamper resistance, retention). See [Phase 3
+> — Audit logging](../../03-security/data-protection-and-operations/audit-logging.md).
+
+> `audit-trails-and-temporal-data.md` covers keeping history beside current state; `event-sourcing.md`
+> covers the event log as the source of truth. See [Phase 6 — Event
+> sourcing](../../06-async-and-distributed/event-sourcing.md).
+
+> `multi-tenancy.md` covers where tenant data lives and row-level security;
+> `tenant-isolation-and-fairness.md` covers noisy neighbours and fair resource sharing. See [Phase 10 —
+> Noisy neighbors, per-tenant isolation, fairness](../../10-scaling/tenant-isolation-and-fairness.md).
+
+> `idempotency-keys.md` covers storing keys and results for client requests; `idempotent-consumers.md`
+> covers deduplicating message deliveries. See [Phase 6 — Idempotent consumers and
+> deduplication](../../06-async-and-distributed/idempotent-consumers.md).
+
+> `idempotency-keys.md` covers the request-deduplication design built on them;
+> `upserts-and-bulk-operations.md` covers `ON CONFLICT` mechanics. See [Upserts, `RETURNING`, bulk
+> operations](../relational-fundamentals/upserts-and-bulk-operations.md).
+
+> `hierarchies-and-recursive-queries.md` covers trees and graphs in SQL; `datastore-families.md` covers when
+> a graph database is the better fit. See [Key-value, wide-column, time-series, graph
+> databases](../beyond-relational/datastore-families.md).

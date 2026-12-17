@@ -22,3 +22,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 
 > `result-mapping-and-overfetching.md` covers mapping query results efficiently; why the three shapes stay separate is
 > [Phase 1 — DTOs vs domain models vs DB rows](../../01-architecture/dtos-vs-domain-models.md).
+
+> `raw-sql-safely.md` covers building SQL safely in code (parameters, typed builders); `injection.md` covers
+> the injection attack class across languages. See [Phase 3 —
+> Injection](../../03-security/application-vulnerabilities/injection.md).

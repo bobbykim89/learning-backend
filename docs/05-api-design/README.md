@@ -44,3 +44,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `api-idempotency.md` covers making an unsafe method idempotent with keys; what the HTTP spec says idempotent means is
 > [Phase 0 — HTTP semantics in depth](../00-mental-models/http-semantics.md).
+
+> `file-uploads-and-downloads.md` covers the upload and download API (presigned URLs, multipart);
+> `object-storage.md` covers S3 semantics, consistency, lifecycle and storage classes. See [Phase 2 — Object
+> storage](../02-data/beyond-relational/object-storage.md).

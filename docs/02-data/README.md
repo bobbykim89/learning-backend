@@ -13,3 +13,5 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 - [Schema evolution](schema-evolution/README.md)
 - [Modeling patterns](modeling-patterns/README.md)
 - [Beyond relational](beyond-relational/README.md)
+
+Each section's build lives in its section README; this phase README has no build of its own.

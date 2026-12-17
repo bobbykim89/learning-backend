@@ -49,6 +49,7 @@ a file that does not exist yet — that is the naming contract for a topic not y
 studied, not a broken link to fix.
 
 Each phase README gets a `## Chapter build` section when its chapter is written (see Writing a chapter).
+Phases 2 and 3 use section builds instead: each subsection README ends with a `## Section build`, and the phase README has no build.
 
 Only Phase 2 and Phase 3 nest, because only they have `###` subsections in the
 root README. Do not invent subsections for the other phases.
@@ -132,7 +133,9 @@ phase: 02-data
 section: performance
 ```
 
-`Smallest example` carries Python and TypeScript/Node snippets where both apply.
+`Smallest example` carries Python and TypeScript/Node snippets where both apply. In Phases 2
+and 3, a SQL block can be the smallest example where the concept lives in the database;
+application code (driver, ORM or query-builder calls) still appears in both runtimes.
 
 Leave a section empty rather than padding it. An empty **Tradeoffs** or **Open
 questions** section is useful signal that the topic is not finished.
@@ -236,14 +239,16 @@ Then:
 
 3. Write the topics.
 4. Add the chapter's decisions to `docs/decisions.md`.
-5. Write the `## Chapter build` section.
+5. Write the `## Chapter build` section (for Phases 2 and 3, a `## Section build` in each
+   subsection README).
 
 ### Chapter build
 
 Each phase folder's `README.md` has a `## Chapter build` section after the topic
-list. For Phases 2 and 3 it goes in the phase README, not the subsection
-READMEs. It has four fields, written as bold-labelled paragraphs, not list items,
-in this order:
+list. For Phases 2 and 3, each subsection README ends with a `## Section build`
+instead, and the phase README has no build. A section build has the same four
+fields as a chapter build. The fields are written as bold-labelled paragraphs,
+not list items, in this order:
 
 **Build:** one small project, sized to an evening or a weekend, that forces the
 chapter's central decisions into code.
@@ -257,7 +262,8 @@ observed failure.
 lines on what was decided and what surprised.
 
 Build code lives outside this repository, like the capstones. Finishing the build
-is what earns `status: practiced` for the topics it exercised.
+(a section build, in Phases 2 and 3) is what earns `status: practiced` for the topics
+it exercised.
 
 ## How to teach here
 

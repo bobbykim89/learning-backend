@@ -30,3 +30,23 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 - [Time in distributed systems: clock skew, NTP, logical clocks, vector clocks](clocks-in-distributed-systems.md)
 - [Consensus intuition: Raft, quorums, split brain](consensus-and-quorums.md)
 - [Service communication: sync vs async, and the latency/coupling tradeoff](sync-vs-async-communication.md)
+
+> `consistency-models.md` covers what readers see across replicas and services; `isolation-levels.md` covers
+> anomalies inside one database's transactions. See [Phase 2 — Isolation levels and their
+> anomalies](../02-data/transactions-and-concurrency/isolation-levels.md).
+
+> `distributed-locks.md` covers locks coordinated across processes with no shared transaction;
+> `locking-and-deadlocks.md` covers locks the database grants inside a transaction. See [Phase 2 —
+> Locking](../02-data/transactions-and-concurrency/locking-and-deadlocks.md).
+
+> `event-sourcing.md` covers the event log as the source of truth; `audit-trails-and-temporal-data.md`
+> covers keeping history beside current state. See [Phase 2 — Audit trails, history tables,
+> temporal/bitemporal data](../02-data/modeling-patterns/audit-trails-and-temporal-data.md).
+
+> `idempotent-consumers.md` covers deduplicating message deliveries; `idempotency-keys.md` covers storing
+> keys and results for client requests. See [Phase 2 — Idempotency keys and exactly-once request
+> handling](../02-data/modeling-patterns/idempotency-keys.md).
+
+> `transactional-outbox.md` covers keeping two stores consistent with an outbox; `polyglot-persistence.md`
+> covers the cost of each added datastore. See [Phase 2 — Polyglot
+> persistence](../02-data/beyond-relational/polyglot-persistence.md).

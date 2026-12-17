@@ -25,3 +25,15 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 
 > `keys-and-constraints.md` covers the invariants the database enforces whatever the application does; rejecting bad input at the edge is
 > [Phase 1 — Validation at the boundary](../../01-architecture/boundary-validation.md).
+
+> `data-types.md` covers which Postgres type holds a timestamp and how `timestamptz` behaves;
+> `time-and-timezones.md` covers UTC discipline and what a stored timestamp must capture. See [Phase 0 —
+> Time and timezones](../../00-mental-models/time-and-timezones.md).
+
+> `relational-modeling.md` covers denormalization as a schema design choice; `precomputation.md` covers
+> precomputed read models (materialized views, rollups) as a performance technique. See [Phase 4 —
+> Precomputation](../../04-caching-and-performance/precomputation.md).
+
+> `upserts-and-bulk-operations.md` covers `ON CONFLICT` mechanics; `idempotency-keys.md` covers the
+> request-deduplication design built on them. See [Idempotency keys and exactly-once request
+> handling](../modeling-patterns/idempotency-keys.md).

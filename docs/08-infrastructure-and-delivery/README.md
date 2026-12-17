@@ -32,3 +32,14 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `deployment-strategies.md` covers rollout mechanics (canary, blue/green); flags as a code-design tool, and their lifecycle, are
 > [Phase 1 — Feature flags as an architectural tool](../01-architecture/feature-flags.md).
+
+> `cicd-pipelines.md` covers the pipeline that runs them; `migrations-in-cicd.md` covers ordering migrations
+> against deploys, and rollback. See [Phase 2 — Running migrations in
+> CI/CD](../02-data/schema-evolution/migrations-in-cicd.md).
+
+> `deployment-strategies.md` covers how the new code rolls out; `zero-downtime-migrations.md` covers schema
+> changes that old and new code both survive. See [Phase 2 — Zero-downtime schema
+> changes](../02-data/schema-evolution/zero-downtime-migrations.md).
+
+> `managed-databases.md` covers buying a database as a managed service; `document-stores.md` covers modeling
+> for a document store. See [Phase 2 — Document stores](../02-data/beyond-relational/document-stores.md).
