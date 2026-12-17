@@ -246,9 +246,8 @@ transaction begins. SSI detects conflicts only among reads and writes made insid
 serializable transactions, and the inserting transaction read nothing. Two
 registrations for the last seat both see it free, both insert, and neither fails.
 
-Reproduced on PostgreSQL 18.7 with psycopg 3.3.10: capacity 20, 19 registrations,
-two concurrent calls with both reads forced before either insert. Both returned
-normally, leaving 21 registrations.
+Reproduced on PostgreSQL 18.7, psycopg 3.3.10: capacity 20, 19 registered, two
+concurrent calls, both reads forced first. Both returned normally: 21 registered.
 
 Fix: the read the decision depends on goes inside the unit of work, so a retry
 re-reads it.
@@ -267,8 +266,10 @@ def register(conn: psycopg.Connection, workshop_id: int, user_id: int) -> None:
 ```
 
 The same race then ended with one registration, one `40001`, a retry that read
-20 of 20, and `WorkshopFull`. Locking the workshop row with `SELECT … FOR UPDATE`
-under read committed is the other fix; see
+20 of 20, and `WorkshopFull`. Under read committed, locking the workshop row
+(`SELECT … FROM workshops WHERE id = %s FOR UPDATE`) and counting in a later
+statement also stopped at 20. Appending `FOR UPDATE` to `SEATS` did not: the
+waiting session's count kept its old snapshot, and 21 registered. See
 [Locking and deadlocks](locking-and-deadlocks.md).
 
 </details>
@@ -332,8 +333,7 @@ stop write skew.
   user as a 500, though it is an expected outcome there.
 - **Catching `40001` and carrying on.** Every later statement in that transaction
   failed with `25P02`; only a rollback and a fresh attempt work.
-- **Failures on unrelated rows.** The false positives above. Indexes on the
-  columns serializable transactions filter on narrow the locks.
+- **Failures on unrelated rows.** The false positives above; indexes narrow them.
 
 Running cost: every retry repeats the transaction's work. Predicate locks live in
 shared memory (`max_pred_locks_per_transaction`, 64 here); when it runs short,
@@ -347,7 +347,7 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings), 
 - The lost update (B's `UPDATE` waited for A's `COMMIT`); `40001` under repeatable read for the written-back value and the increment; the increment correct under read committed.
 - Write skew under read committed and repeatable read; `40001` under serializable at B's `COMMIT`, or at B's `UPDATE` once A had committed; `25P02` after it.
 - False positives (sequential scan, shared index page), none with rows on separate pages; `SIReadLock` in `pg_locks`; the deferrable read-only wait, after which it read the state from before the writer's commit.
-- Both retry helpers and `go_off_duty` (`mypy --strict`; node-postgres 8.23.1, TypeScript 7.0.2 `--strict`, Node 24); the Find the bug and its fix.
+- Both retry helpers and `go_off_duty` (`mypy --strict`; node-postgres 8.23.1, TypeScript 7.0.2 `--strict`, Node 24); the Find the bug, its fix, and both `FOR UPDATE` variants under read committed.
 - The PostgreSQL 18 docs passages quoted (transaction isolation).
 
 Not checked:

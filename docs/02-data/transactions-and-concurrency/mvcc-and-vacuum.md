@@ -35,8 +35,11 @@ but it stays where it is, taking space, until vacuum removes it. Plain `VACUUM`:
 - does not give the space back to the operating system, except for empty pages at
   the end of the table;
 - updates the visibility map and freezes old transaction ids (both below);
-- runs alongside reads and writes: its lock conflicts with schema changes, index
-  builds and other vacuums, not with `SELECT`, `INSERT`, `UPDATE` or `DELETE`.
+- runs alongside reads and writes. It waited for an open transaction that had run
+  `CREATE INDEX` or `ALTER TABLE` on the table, and a second `VACUUM` of the same
+  table waited for the first;
+- tries for an exclusive lock to cut empty pages off the end of the table. With a
+  reader holding the table open, it gave up after 5 s and left them in place.
 
 `VACUUM FULL` rewrites the table into a new file without dead space, and holds an
 `ACCESS EXCLUSIVE` lock while it does, so nothing can read or write the table.
@@ -55,8 +58,9 @@ has changed. A table is vacuumed once its dead tuples exceed the smaller of
 `autovacuum_vacuum_max_threshold` and `autovacuum_vacuum_threshold +
 autovacuum_vacuum_scale_factor × reltuples`. PostgreSQL 18's defaults are 100,000,000,
 50 and 0.2: on a 10,000,000-row table, about 2,000,000 dead tuples. A separate
-trigger counts inserted tuples (1,000, plus 20% of the table's unfrozen pages), so
-a table that is only inserted into still gets vacuumed. The docs say a conflicting
+trigger counts inserted tuples: 1,000 plus 20% of `reltuples`, scaled by the
+fraction of pages not all-frozen. So a table that is only inserted into still gets
+vacuumed. The docs say a conflicting
 lock request interrupts autovacuum, unless it is running to prevent wraparound.
 
 **Bloat** is the free space dead tuples leave behind. After vacuum, new versions
@@ -270,12 +274,14 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings):
 - A reader did not wait for an uncommitted writer; a writer did not wait for an open repeatable-read reader.
 - The horizon held back for an unrelated table by a repeatable-read snapshot and by an idle read committed transaction that had updated a row; not by one that had only run a `SELECT`.
 - Plain `VACUUM` completed while another transaction held an uncommitted update on the table; `VACUUM FULL` waited for it, holding a queued `AccessExclusiveLock`, and a `SELECT` waited behind that.
+- `VACUUM` waited (`ShareUpdateExclusiveLock` not granted) behind an open `CREATE INDEX` and an open `ALTER TABLE`, and behind a running throttled `VACUUM`; with a reader open, it skipped truncation after 5.0 s ("0 removed"), and removed 111 trailing pages once the reader committed.
 - Defaults: `autovacuum_vacuum_threshold` 50, `autovacuum_vacuum_scale_factor` 0.2, `autovacuum_vacuum_max_threshold` 100,000,000, insert threshold 1,000 and scale factor 0.2, `autovacuum_freeze_max_age` 200,000,000.
 - The PostgreSQL 18 docs passages quoted or paraphrased (MVCC introduction; routine vacuuming: the threshold formula, the 40 million and 3 million limits, the error text; HOT; autovacuum parameters and the 2 ms cost delay).
 
 Not checked:
 
 - Which version added `autovacuum_vacuum_max_threshold`; earlier versions use the formula without the cap.
+- The insert threshold's scaling by the unfrozen fraction (`relallfrozen`) is from the PostgreSQL 18 docs and looks version-specific; earlier versions were not checked.
 - How long a wraparound vacuum or a `VACUUM FULL` takes on a large table.
 - That autovacuum is interrupted by conflicting lock requests (except anti-wraparound runs) is from the docs; not reproduced.
 - Online rewrite tools (such as `pg_repack`) and their locking.
