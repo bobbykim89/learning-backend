@@ -66,3 +66,48 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `transaction-script-vs-domain-model.md` covers where behavior lives. `domain-modeling.md` covers the building
 > blocks (entity, value object, aggregate); see [Domain modeling](domain-modeling.md). `layered-architecture.md`
 > covers the layers; see [Layered architecture](layered-architecture.md).
+
+## Chapter build
+
+**Build:** One small HTTP service for a single resource, orders, in the runtime
+of your choice. A second implementation in the other runtime is optional. It has
+four operations: create an order, fetch one by id, list a customer's orders, and
+cancel an order. Two rules apply. A client-supplied order reference is unique per
+customer, and an order can be cancelled only while it is still pending. Decide
+where each rule lives. Structure the service in layers (transport, service,
+repository) and wire every object by hand in one composition root, with no DI
+container. Write two repository adapters behind one interface, one in memory and
+one on Postgres. The composition root picks which one runs, and no other file
+names either adapter. Load configuration into one typed object at startup. Parse
+every request body and path parameter at the boundary. Return every error,
+including invalid input, a broken rule and an unknown id, as an RFC 9457
+problem-details body. Write the service-layer tests once and run the same suite
+against both adapters. Finally, write one ADR for the decision you found hardest.
+
+**Exercises:** The service, transport and repository split puts
+[Layered architecture](layered-architecture.md) into practice, and the composition
+root puts [Manual constructor DI](manual-di.md) into practice. Wiring the Postgres
+adapter forces a choice about [Service lifetimes](service-lifetimes.md). The
+repository interface with two adapters is the core of
+[Ports and adapters](ports-and-adapters.md). Placing the two rules draws on
+[Transaction script vs domain model](transaction-script-vs-domain-model.md).
+The edge of the service uses [Validation at the boundary](boundary-validation.md),
+[Error design](error-design.md) and
+[Error taxonomy for APIs](api-error-taxonomy.md). Startup uses
+[Configuration and the 12-factor app](configuration-and-12-factor.md), and the
+ADR uses [Writing an ADR](architecture-decision-records.md).
+
+**Done when:** The service-layer suite passes against the in-memory adapter with
+Postgres stopped and no network or disk access, and the same suite passes against
+the Postgres adapter. Switching from one adapter to the other is a diff whose
+`git diff --stat` lists only the composition root. Starting with any required
+config value missing exits non-zero, with a message naming the value, before the
+server listens on its port. An invalid request body, a cancel of an order that is
+not pending, and an unknown id each return
+`Content-Type: application/problem+json` with `type`, `title`, `status` and
+`detail` members, and the response status equals the body's `status`. Result names every test that
+passed against one adapter and failed against the other at any point during the
+build, with the cause, or says that none did. The ADR is committed in the build's
+repository.
+
+**Result:** _Not built yet._

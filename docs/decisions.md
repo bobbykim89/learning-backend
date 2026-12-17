@@ -10,6 +10,7 @@ Start here when you are facing a decision rather than studying a topic. Each ent
 - **Store this timestamp as UTC, or as a local time plus a zone?** — [Time and timezones](00-mental-models/time-and-timezones.md), [Data types that matter](02-data/relational-fundamentals/data-types.md)
 - **Should this user-supplied text be Unicode-normalized before comparing, and is its length limit in characters or bytes?** — [Text encoding and Unicode](00-mental-models/text-encoding-and-unicode.md), [Keys and constraints](02-data/relational-fundamentals/keys-and-constraints.md)
 - **Self-hosted Postgres, RDS, or Aurora?** — [Managed relational databases](08-infrastructure-and-delivery/managed-databases.md), [Distributed SQL](10-scaling/distributed-sql.md), [Backups](07-reliability-and-operations/backups.md)
+- **Repository, or call the ORM straight from the service?** — [The repository pattern](02-data/orms-and-access-layers/repository-pattern.md), [Layered architecture](01-architecture/layered-architecture.md), [Ports and adapters](01-architecture/ports-and-adapters.md)
 
 ## Concurrency and runtimes
 
@@ -32,8 +33,29 @@ Start here when you are facing a decision rather than studying a topic. Each ent
 - **Which status code do I return, and should a forbidden resource be a 403 or a 404?** — [HTTP semantics](00-mental-models/http-semantics.md), [Error taxonomy for APIs](01-architecture/api-error-taxonomy.md)
 - **PUT or PATCH for this update, given clients will retry?** — [HTTP semantics](00-mental-models/http-semantics.md), [Idempotency for unsafe methods](05-api-design/api-idempotency.md)
 - **JSON, Protobuf, or something else on the wire?** — [Serialization formats](00-mental-models/serialization-formats.md), [gRPC and Protobuf](05-api-design/grpc-and-protobuf.md), [Event schema design](06-async-and-distributed/event-schema-versioning.md)
+- **Where does input validation happen?** — [Validation at the boundary](01-architecture/boundary-validation.md), [Mass assignment](03-security/application-vulnerabilities/mass-assignment.md), [Keys and constraints](02-data/relational-fundamentals/keys-and-constraints.md)
+- **Which error status and body, and is it retryable?** — [Error taxonomy for APIs](01-architecture/api-error-taxonomy.md), [HTTP semantics](00-mental-models/http-semantics.md), [Error design](01-architecture/error-design.md), [Idempotency for unsafe methods](05-api-design/api-idempotency.md)
 
 ## Observability
 
 - **Is `print` enough, or do I need structured logs from the start?** — [Structured logging from day one](00-mental-models/structured-logging-basics.md), [Logging in production](07-reliability-and-operations/logging-in-production.md)
 - **Should this be a log line or a metric?** — [Structured logging from day one](00-mental-models/structured-logging-basics.md), [Metrics](07-reliability-and-operations/metrics.md), [Observability pillars](07-reliability-and-operations/observability-pillars.md)
+
+## Code structure and design
+
+- **Does this service need layers, or can the handler call the database?** — [Layered architecture](01-architecture/layered-architecture.md), [Why the layers exist](01-architecture/why-layers-exist.md), [Transaction scope](02-data/transactions-and-concurrency/transaction-scope.md)
+- **Plain layers, or ports and adapters?** — [Ports and adapters](01-architecture/ports-and-adapters.md), [Layered architecture](01-architecture/layered-architecture.md)
+- **DI container, or wire it by hand?** — [Manual constructor DI](01-architecture/manual-di.md), [DI in practice](01-architecture/di-frameworks.md), [DI tradeoffs](01-architecture/di-tradeoffs.md), [Inversion of Control and DI](01-architecture/inversion-of-control-and-di.md)
+- **Singleton, per-request, or new each time — for this dependency?** — [Service lifetimes](01-architecture/service-lifetimes.md), [Manual constructor DI](01-architecture/manual-di.md), [DI in practice](01-architecture/di-frameworks.md)
+- **An interface here, or just the concrete class?** — [SOLID, pragmatically](01-architecture/solid-pragmatically.md), [Inversion of Control and DI](01-architecture/inversion-of-control-and-di.md), [Composition over inheritance](01-architecture/composition-and-protocols.md), [Ports and adapters](01-architecture/ports-and-adapters.md)
+- **Inheritance or composition?** — [Composition over inheritance](01-architecture/composition-and-protocols.md), [SOLID, pragmatically](01-architecture/solid-pragmatically.md)
+- **Where does the business logic live: service functions or domain objects?** — [Transaction script vs domain model](01-architecture/transaction-script-vs-domain-model.md), [Domain modeling](01-architecture/domain-modeling.md), [Layered architecture](01-architecture/layered-architecture.md)
+- **One model end to end, or separate DTO, domain model and DB row?** — [DTOs vs domain models vs DB rows](01-architecture/dtos-vs-domain-models.md), [Query result mapping](02-data/orms-and-access-layers/result-mapping-and-overfetching.md)
+- **Entity or value object, and where does this invariant live?** — [Domain modeling](01-architecture/domain-modeling.md), [Transaction script vs domain model](01-architecture/transaction-script-vs-domain-model.md), [Keys and constraints](02-data/relational-fundamentals/keys-and-constraints.md)
+- **Exception or result type for this failure?** — [Error design](01-architecture/error-design.md), [Error taxonomy for APIs](01-architecture/api-error-taxonomy.md)
+- **Fail at startup or at first use, and where does config come from?** — [Configuration and the 12-factor app](01-architecture/configuration-and-12-factor.md), [Secrets management](03-security/data-protection-and-operations/secrets-management.md)
+- **Feature flag, or a branch and a deploy?** — [Feature flags](01-architecture/feature-flags.md), [Deployment strategies](08-infrastructure-and-delivery/deployment-strategies.md)
+- **Organize the code by layer or by feature?** — [Project structure](01-architecture/project-structure.md), [Layered architecture](01-architecture/layered-architecture.md), [When to split a service](01-architecture/when-to-split-a-service.md)
+- **Split this into its own service now?** — [When to split a service](01-architecture/when-to-split-a-service.md), [The monolith → services decision](10-scaling/monolith-to-services.md), [Project structure](01-architecture/project-structure.md)
+- **Middleware, decorator, or an explicit call in the handler?** — [Middleware pipelines](01-architecture/middleware-pipelines.md), [Enforcement points](03-security/authorization/enforcement-points.md)
+- **Does this decision deserve an ADR?** — [Architecture Decision Records](01-architecture/architecture-decision-records.md), [RFCs and design docs](11-advanced/rfcs-and-design-docs.md)
