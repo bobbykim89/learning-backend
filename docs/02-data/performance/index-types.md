@@ -3,7 +3,7 @@ title: Other index types
 phase: 02-data
 section: performance
 status: learning
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 ## What it is
@@ -43,9 +43,9 @@ search](../beyond-relational/full-text-search.md).
 
 **GiST.** Each internal entry covers everything below it, as a bounding box covers
 its shapes, so a search descends only into subtrees whose bound can match. It is
-the index behind `EXCLUDE` constraints (no two bookings of a room overlap). For a
-plain scalar column inside one, such as `room_id WITH =`, it needs the `btree_gist`
-extension: without it, 18.7 refused with `data type bigint has no default operator
+the usual index behind `EXCLUDE` constraints (no two bookings of a room overlap).
+For a plain scalar column inside one, such as `room_id WITH =`, it needs the
+`btree_gist` extension: without it, 18.7 refused with `data type bigint has no default operator
 class for access method "gist"`.
 
 **BRIN.** A block range index stores, for each 128 table pages by default, the

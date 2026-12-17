@@ -3,7 +3,7 @@ title: Composite and partial indexes
 phase: 02-data
 section: performance
 status: learning
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 ## What it is
@@ -20,11 +20,11 @@ leading prefix of the columns:
   is a single slice in order.
 - A range on an early column leaves the later columns as checks applied to every
   entry in that range. They narrow nothing.
-- With no condition on the first column, PostgreSQL 18 can **skip scan**: one
-  descent per distinct value of the leading column. On 18.7, an index on
+- With no condition on the first column, PostgreSQL 18 can **skip scan**: at
+  least one descent per distinct value of the leading column. On 18.7, an index on
   `(status, published_at)` served a query on `published_at` alone with five index
-  searches; with `author_id` (10,000 values) leading, the planner chose a
-  sequential scan instead.
+  searches for two values; with `author_id` (10,000 values) leading, the planner
+  chose a sequential scan instead.
 
 The working rule: equality columns first, then at most one range or sort column.
 Among the equality columns, order decides which other queries can use a prefix.

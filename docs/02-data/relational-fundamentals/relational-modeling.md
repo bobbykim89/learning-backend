@@ -3,7 +3,7 @@ title: Relational modeling and normalization
 phase: 02-data
 section: relational-fundamentals
 status: learning
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 ## What it is
@@ -27,9 +27,11 @@ table by its dependencies:
 William Kent's 1983 summary covers 2NF and 3NF in one line: every non-key field
 must provide "a fact about the key, the whole key, and nothing but the key".
 Boyce–Codd normal form (BCNF) tightens 3NF for tables with overlapping candidate
-keys. Fourth and fifth normal forms deal with independent multi-valued facts kept
-in one table: an all-key table of (employee, skill, language) is already in BCNF,
-yet repeats every skill for every language.
+keys. Fourth normal form deals with independent multi-valued facts kept in one
+table: an all-key table of (employee, skill, language) is already in BCNF, yet
+repeats every skill for every language. Fifth deals with a table that equals the
+join of three or more of its projections but not of any two (a join dependency),
+and splits it into them.
 
 A table that breaks these rules invites **update, insert and delete anomalies**:
 a fact changed in some of its copies, a fact that cannot be recorded until an
@@ -128,6 +130,7 @@ CREATE TABLE article_tags (
   tag_id     bigint REFERENCES tags,
   PRIMARY KEY (article_id, tag_id)
 );
+CREATE INDEX article_tags_tag_id_idx ON article_tags (tag_id);
 ```
 
 Ana's name is now one row, so renaming her is one `UPDATE`, and an article with
@@ -147,6 +150,7 @@ CREATE TABLE comments (
   article_id bigint NOT NULL REFERENCES articles,
   body       text   NOT NULL
 );
+CREATE INDEX comments_article_id_idx ON comments (article_id);
 
 CREATE FUNCTION sync_comment_count() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -167,10 +171,10 @@ CREATE TRIGGER comments_sync_count
 
 Every comment write now also writes its article's row, and all comments on one
 article update the same row. In a test on PostgreSQL 18.7, a second session
-inserting a comment waited about two seconds for a first, still-open session that
-had inserted one to commit; both counts landed. Under repeatable read, the
-waiting insert failed instead with "could not serialize access due to concurrent
-update", and has to be retried.
+inserting a comment waited until a first, still-open session that had inserted
+one committed (about 2 s, because the test held it open that long); both counts
+landed. Under repeatable read, the waiting insert failed instead with "could not
+serialize access due to concurrent update", and has to be retried.
 
 ### Find the bug
 
@@ -194,6 +198,7 @@ CREATE TABLE order_lines (
   quantity   integer NOT NULL CHECK (quantity > 0),
   PRIMARY KEY (order_id, product_id)
 );
+CREATE INDEX order_lines_product_id_idx ON order_lines (product_id);
 
 SELECT o.id, sum(l.quantity * p.price_cents) AS total_cents
 FROM orders o
@@ -320,8 +325,8 @@ duplicate column and either "fix" it or copy the pattern.
   HAVING a.comment_count <> count(c.id);
   ```
 
-- **Hot rows.** Concurrent inserts queue behind one row lock (the two-second wait
-  above); see [Locking and deadlocks](../transactions-and-concurrency/locking-and-deadlocks.md).
+- **Hot rows.** Concurrent inserts queue behind one row lock until its holder
+  commits (the wait above); see [Locking and deadlocks](../transactions-and-concurrency/locking-and-deadlocks.md).
 - **Historical facts modeled as live references.** The Find the bug. Normalizing
   away a snapshot makes the past change when the present does.
 - **Normalizing past usefulness.** A lookup table for every enumerated value, or

@@ -3,7 +3,7 @@ title: SQL beyond CRUD
 phase: 02-data
 section: relational-fundamentals
 status: learning
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 ## What it is
@@ -31,8 +31,10 @@ about sets of rows in one statement, next to the data:
   `WITH RECURSIVE` walks trees; that is
   [Hierarchies and recursive queries](../modeling-patterns/hierarchies-and-recursive-queries.md).
 - **`LATERAL`** lets a subquery in `FROM` refer to columns of the tables before
-  it, so it runs once per outer row: the latest three articles *per author*, or a
-  count per article.
+  it, so it is evaluated as if once per outer row: the latest three articles *per
+  author*, or a count per article. When the subquery is a plain filter the
+  planner may turn it into an ordinary join, while a `LIMIT` or aggregate inside
+  it keeps it per row.
 
 The decision this topic bears on: compute an answer in one query, or fetch rows
 with several simple queries and stitch them together in code. The worst form of
@@ -291,6 +293,7 @@ the schema changes.
 Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings):
 
 - The schema, every query and output above, the Find the bug (6 and 6) and its fix (2 and 3), and the `count(DISTINCT …)` variant.
+- `LATERAL` plans: a plain filter became a `Hash Join`; with `count(*)` or `LIMIT 1` inside, a `Nested Loop`.
 - The CTE inlining and `MATERIALIZED` plans; `join_collapse_limit` 8, `from_collapse_limit` 8, `geqo_threshold` 12 by `SHOW`; their meaning from the PostgreSQL 18 docs.
 - The `LEFT JOIN`/`WHERE`, `count(*)` and `NOT IN` traps, as described.
 - Read committed against repeatable read for two queries around a concurrent insert (psycopg 3.3.10, two connections).

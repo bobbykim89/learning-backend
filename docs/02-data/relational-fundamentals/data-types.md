@@ -3,7 +3,7 @@ title: Data types that matter
 phase: 02-data
 section: relational-fundamentals
 status: learning
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 ## What it is
@@ -83,10 +83,10 @@ all, instead of columns, is
 SQL's exact `DECIMAL` and `NUMERIC` come from business data processing, where
 COBOL did decimal arithmetic on money. Floating point came from scientific
 computing (IEEE 754, 1985), trading exactness for range and speed, a trade money
-cannot make. `VARCHAR(n)` dates from storage that reserved space by declared
-length; PostgreSQL stores every string as a variable-length value, so for it the
-limit is only a check. Its extensible type system added arrays, enums, and `json`
-followed by the binary `jsonb`.
+cannot make. Fixed reservation by declared length was `CHAR(n)`; `VARCHAR(n)`
+capped a variable-length value. PostgreSQL stores every string as a
+variable-length value, so for it the limit is only a check. Its extensible type
+system added arrays, enums, and `json` followed by the binary `jsonb`.
 
 ## Smallest example
 
@@ -234,13 +234,14 @@ instants.
 
 **A length limit: the case for `varchar(n)`.** The limit sits in the type, where
 schema tools and ORMs read it, and widening it kept the table's file on
-PostgreSQL 18 (no rewrite, though it took an `ACCESS EXCLUSIVE` lock). **The case for `text` with
-a named `CHECK (char_length(…) <= n)`:** the error names the rule (`violates check
-constraint "articles_title_length"` against `value too long for type character
-varying(10)`), and no cast truncates silently. Its cost is change: dropping and
-re-adding the check held `ACCESS EXCLUSIVE` while it rechecked every row. Adding
-the new one `NOT VALID`, then running `VALIDATE CONSTRAINT`, splits that: the add
-skipped existing rows, and inserts and reads ran during the validation.
+PostgreSQL 18 (no rewrite, though it took an `ACCESS EXCLUSIVE` lock). **The
+case for `text` with a named `CHECK (char_length(…) <= n)`:** the error names
+the rule (`violates check constraint "articles_title_length"` against `value too
+long for type character varying(10)`), and no cast truncates silently. Its cost
+is change: dropping and re-adding the check held `ACCESS EXCLUSIVE` while it
+rechecked every row. Adding the new one `NOT VALID`, then running `VALIDATE
+CONSTRAINT`, splits that: the add skipped existing rows, and inserts and reads
+ran during the validation.
 Recommendation, given those cases: `varchar(n)` where the limit may grow and a
 generic error will do; `text` with a named check where code matches errors by
 constraint name, or the rule has a minimum too, which `varchar(n)` cannot express.

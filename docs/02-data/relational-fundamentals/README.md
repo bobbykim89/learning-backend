@@ -44,6 +44,6 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 
 **Exercises:** [Relational modeling](relational-modeling.md), [Keys and constraints](keys-and-constraints.md), [Data types that matter](data-types.md), [SQL beyond CRUD](sql-beyond-crud.md), [Upserts and bulk operations](upserts-and-bulk-operations.md), [What a relational database does for you](what-a-database-does.md).
 
-**Done when:** A script of deliberately invalid writes fails every one of them, and each error names its constraint. The report runs as a single query. Loading the same 1,000,000 rows row by row, in batches, and with `COPY` gives three recorded timings, with the setup written next to them.
+**Done when:** A script of deliberately invalid writes fails every one of them, and each error names its constraint. The report runs as a single query. Running the idempotent write twice leaves the same state. Loading the same 1,000,000 rows row by row, in batches, and with `COPY` gives three recorded timings, with the setup written next to them.
 
 **Result:** _Not built yet._

@@ -3,7 +3,7 @@ title: Reading EXPLAIN ANALYZE
 phase: 02-data
 section: performance
 status: learning
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 ## What it is
@@ -210,8 +210,9 @@ proof of the cause.
 
 ### Find the bug
 
-The nightly job that removes year-old drafts has become slow. The on-call
-engineer's runbook step, run in `psql` against production:
+The nightly job that removes year-old drafts has become slow. (In this dataset
+every row, draft or not, has a `published_at`.) The on-call engineer's runbook
+step, run in `psql` against production:
 
 ```sql
 EXPLAIN (ANALYZE, BUFFERS)

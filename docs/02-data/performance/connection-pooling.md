@@ -3,7 +3,7 @@ title: Connection pooling
 phase: 02-data
 section: performance
 status: learning
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 ## What it is
@@ -36,7 +36,7 @@ does not follow the client. PgBouncer's feature table lists as unsupported in
 transaction mode: `SET`/`RESET`, `LISTEN`, `WITH HOLD` cursors, SQL-level
 `PREPARE`/`DEALLOCATE`, session-level advisory locks, temporary tables that
 outlive a transaction, and `LOAD`. Protocol-level prepared statements, which
-drivers use, are supported when `max_prepared_statements` is non-zero; which
+many drivers use, are supported when `max_prepared_statements` is non-zero; which
 versions do that, and by default, is under Open questions.
 
 **Sizing math.** Three numbers:
@@ -102,7 +102,9 @@ clients    tps        mean latency
 ```
 
 From 16 to 64 clients throughput rose 25%; at 256 it fell back, and latency was
-14 times the 16-client figure.
+14 times the 16-client figure. `pgbench` shared the server's 16 cores and every
+read was cached, so this knee belongs to this setup: with a separate client
+machine, or with queries that wait on I/O, it moves.
 
 **Exhaustion in an application pool.** A pool of 2, three requests each holding a
 connection for 2 s, a 1 s acquire timeout. Python, with `psycopg_pool`:
@@ -297,8 +299,8 @@ no longer fits, after auditing the code for session state.
   useful pool fits under `max_connections` with headroom, application pools are
   enough. If not, add an external pooler.
 - **Does the application rely on session state** (`SET` without `LOCAL`,
-  `LISTEN`, advisory locks, temporary tables, SQL `PREPARE`)? Then transaction
-  mode breaks it: use session mode, or remove the dependency first.
+  `LISTEN`, session-level advisory locks, temporary tables, SQL `PREPARE`)? Then
+  transaction mode breaks it: use session mode, or remove the dependency first.
 - **Do requests hold a connection while doing other work** (an HTTP call inside a
   transaction)? Then hold time dominates demand; shorten it before raising the
   pool size.

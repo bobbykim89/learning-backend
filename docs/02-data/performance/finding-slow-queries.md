@@ -3,7 +3,7 @@ title: Finding slow queries
 phase: 02-data
 section: performance
 status: learning
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 ## What it is
@@ -49,11 +49,11 @@ superuser's `LOAD` for one session.
   problem](../orms-and-access-layers/n-plus-one.md).
 
 **The real bottleneck may be outside the plan.** Execution time includes time
-spent waiting for locks; a primary-key lookup with a high mean is waiting, not
-planning badly, and `pg_stat_activity` shows on what (`wait_event_type`,
-`pg_blocking_pids()`). Time the application spends waiting for a pooled
-connection, or on round trips, is in none of these views; see [Connection
-pooling](connection-pooling.md).
+spent waiting for locks; a primary-key update (or `SELECT … FOR UPDATE`) with a
+high mean is often waiting, not planning badly, and `pg_stat_activity` shows on
+what (`wait_event_type`, `pg_blocking_pids()`). Time the application spends
+waiting for a pooled connection, or on round trips, is in none of these views;
+see [Connection pooling](connection-pooling.md).
 
 ## Why it exists (what came before)
 
@@ -112,7 +112,7 @@ SELECT calls, round(total_exec_time) AS total_ms,
 FROM pg_stat_statements
 WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
 ORDER BY total_exec_time DESC
-LIMIT 3;
+LIMIT 2;
 --   calls  | total_ms | mean_ms |                  query
 -- ---------+----------+---------+------------------------------------------
 --   150000 |      922 |   0.006 | SELECT title FROM articles WHERE id = $1
@@ -238,7 +238,8 @@ neither module loaded; 79,300 and 79,100 with `pg_stat_statements`; about 77,000
 with `auto_explain` added (`log_analyze` on or off, threshold 1 s). That is about
 5% for `pg_stat_statements` and 7% for both. A one-node plan on a fast clock is
 the best case for `log_analyze`; [Reading `EXPLAIN ANALYZE`](explain-analyze.md)
-measured about 10% for per-node timing on a 1,000,000-row scan.
+measured roughly 5–10% for per-node timing on a 1,000,000-row count (47 ms
+against 42–45 ms).
 
 Recommendation, given those cases: run `pg_stat_statements` everywhere and rank
 by total time for load, by mean and max for latency. Keep
@@ -274,8 +275,9 @@ high, so the outliers arrive with their plans.
   in a log pipeline that may not be protected like the database.
 - **Silent eviction.** More statement shapes than `pg_stat_statements.max`, so
   rarely called but expensive ones drop out.
-- **Blaming the plan for a wait.** A high mean on a trivial statement is usually
-  locks; check `pg_stat_activity` before `EXPLAIN`.
+- **Blaming the plan for a wait.** A high mean on a trivial write is often a lock
+  wait; check `pg_stat_activity` before `EXPLAIN`. A plain read does not wait on
+  row locks; on a trivial read, I/O, CPU saturation or bloat are often the cause.
 
 Running cost: a few percent of throughput for the modules on very cheap
 statements, shared memory for `pg_stat_statements.max` entries, and log storage
@@ -287,6 +289,7 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings, U
 
 - The workload, the five logged statements and plans, both rankings, the client latency.
 - The lock wait in `pg_stat_activity` and its 3,500 ms in `pg_stat_statements`.
+- Under another session's row lock, a plain `SELECT` by id returned in 0.6 ms; `SELECT … FOR UPDATE` waited.
 - Defaults from `pg_settings`: `log_min_duration_statement` −1, `pg_stat_statements.max` 5000, `save` on, `track` top, `auto_explain.sample_rate` 1, `log_timing` on.
 - Columns present in extension version 1.12: `stats_since`, `dealloc`, the reset function's arguments.
 - Parameters logged for the extended protocol, and removed by `log_parameter_max_length = 0`.

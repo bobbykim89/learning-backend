@@ -3,7 +3,7 @@ title: Query planner statistics
 phase: 02-data
 section: performance
 status: learning
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 ## What it is

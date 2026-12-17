@@ -3,7 +3,7 @@ title: What a relational database does for you
 phase: 02-data
 section: relational-fundamentals
 status: learning
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 ## What it is
@@ -14,9 +14,9 @@ Three ideas stacked on each other.
 tuples of named, typed values. Tables refer to each other by value (an
 `author_id` column holding an author's key), not by pointers. Every operation
 (filter, project, join, group) takes relations and returns a relation, so
-results compose. A relation is a set: its rows have no order. SQL loosens this
-in one respect, since a table without a key can hold duplicate rows, but it keeps
-the absence of order.
+results compose. A relation is a set: its rows have no order. SQL loosens this:
+a table without a key, and any query result, can hold duplicate rows unless
+`DISTINCT` removes them; it keeps the absence of order.
 
 **Declarative SQL.** A query states which rows are wanted, not how to find them.
 The database's planner chooses the access path (which index, which join

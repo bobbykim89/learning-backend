@@ -3,7 +3,7 @@ title: Upserts, RETURNING, and bulk operations
 phase: 02-data
 section: relational-fundamentals
 status: learning
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 ## What it is
@@ -22,8 +22,9 @@ would violate a unique index or constraint, the *arbiter*:
   fails with "there is no unique or exclusion constraint matching the ON CONFLICT
   specification". A deferrable constraint cannot be the arbiter; see
   [Keys and constraints](keys-and-constraints.md).
-- One `DO UPDATE` statement may not touch the same existing row twice. The docs
-  call the statement "deterministic" and raise a cardinality violation otherwise.
+- One `DO UPDATE` statement may not propose the same conflict key twice; a
+  second proposal of a key, new or existing, raises a cardinality violation. The
+  docs call the statement "deterministic".
 
 The guarantee is the point. The docs: "ON CONFLICT DO UPDATE guarantees an atomic
 INSERT or UPDATE outcome; provided there is no independent error, one of those two
@@ -50,8 +51,8 @@ is raised".
   parameter per column, whatever the row count). `ON CONFLICT` and `RETURNING`
   still work.
 - **`COPY … FROM STDIN`**: rows streamed in a bulk format, with no per-row
-  statement. It has no `ON CONFLICT` and no `RETURNING`, and one bad row aborts
-  the whole load.
+  statement. It has no `ON CONFLICT` and no `RETURNING`, and by default one bad
+  row aborts the whole load.
 
 The request-deduplication design built on `ON CONFLICT` (storing a client's key
 and the response it got) is
@@ -244,10 +245,10 @@ are ruled out or retried; read-then-write only under a lock or a version check.
 an error per row. Batching keeps `ON CONFLICT` and `RETURNING` and removes most
 round trips; `unnest` avoids the bind-parameter limit, which libpq enforced at
 65,535 when a multi-row `VALUES` asked for 65,536. `COPY` is fastest but returns
-only a count, and one bad row aborts it. As one data point, on PostgreSQL 18.7
-over a Unix socket (100,000 two-column rows, one transaction, psycopg 3.3.10),
-`COPY` took about a fiftieth of the time of one `INSERT` per row. A network adds
-latency to every round trip, so the gap grows with distance.
+only a count, and by default one bad row aborts it. As one data point, on
+PostgreSQL 18.7 over a Unix socket (100,000 two-column rows, one transaction,
+psycopg 3.3.10), `COPY` took about a fiftieth of the time of one `INSERT` per
+row. A network adds latency to every round trip, so the gap grows with distance.
 
 ### What would change the answer
 
@@ -262,7 +263,8 @@ latency to every round trip, so the gap grows with distance.
   another writer can insert the same keys.
 - **How many rows, and do conflicts need handling?** Hundreds to thousands per
   request point to a batched `INSERT … ON CONFLICT`. A load of millions points to
-  `COPY` into a staging table, then one `INSERT … SELECT … ON CONFLICT`.
+  `COPY` into a staging table, then one `INSERT … SELECT … ON CONFLICT`; if no
+  conflicts are possible (an empty table, fresh keys), `COPY` straight into it.
 - **Do you need each new row's id back?** Then a batched `INSERT … RETURNING`,
   matched to the input by a key, not by position; `COPY` returns only a count.
 

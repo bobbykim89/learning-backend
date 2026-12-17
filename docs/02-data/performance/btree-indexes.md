@@ -3,7 +3,7 @@ title: B-tree indexes
 phase: 02-data
 section: performance
 status: learning
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 ## What it is
@@ -40,7 +40,8 @@ types](index-types.md).
 
 **The cost of a sorted copy.** The copy has to stay true on every write:
 
-- Every `INSERT` adds an entry to every index on the table.
+- Every `INSERT` adds an entry to every index on the table (a partial index only
+  when the row matches its predicate).
 - An `UPDATE` writes a new row version. If no indexed column changed and the new
   version fits on the same page, it is a **HOT** (heap-only tuple) update and no
   index is touched. Otherwise each B-tree index on the table gets a new entry,
@@ -104,7 +105,7 @@ CREATE INDEX articles_published_at_idx ON articles (published_at);   -- 21 MB
 ```
 
 Both return 960 rows (times from psql's `\timing`). The scan read every page of
-the table; the index read 17. What each plan line means is [Reading `EXPLAIN
+the table; the index scan read 17. What each plan line means is [Reading `EXPLAIN
 ANALYZE`](explain-analyze.md). An index can exist and still not be used: with an
 index on `status`, `WHERE status = 'published'` (90% of rows) stayed a sequential
 scan, and `WHERE status = 'draft'` (10%) used the index. Why the planner chooses
@@ -258,9 +259,9 @@ adding an index and remove indexes that are not used.
   it ends HOT updates for that change and makes each such update write every index;
   avoid indexing it unless a hot query needs it.
 - **Do the values arrive in random order** (UUIDv4 keys, hashes, titles)? Then
-  expect a larger index and several times the WAL per insert; for a primary key,
-  prefer an ordered scheme ([Phase 0 —
-  Identifiers](../../00-mental-models/identifier-strategies.md)).
+  expect a larger index and several times the WAL per insert after each
+  checkpoint (full-page images); for a primary key, prefer an ordered scheme
+  ([Phase 0 — Identifiers](../../00-mental-models/identifier-strategies.md)).
 - **Does the query compare a function or cast of the column** (`lower(email)`,
   `published_at::date`)? Then an index on the bare column does not help. Rewrite
   the condition as a range on the column, or index that exact immutable

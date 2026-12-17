@@ -48,7 +48,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > covers deduplicating message deliveries. See [Phase 6 — Idempotent consumers and
 > deduplication](../../06-async-and-distributed/idempotent-consumers.md).
 
-> `idempotency-keys.md` covers the request-deduplication design built on them;
+> `idempotency-keys.md` covers the request-deduplication design built on upserts;
 > `upserts-and-bulk-operations.md` covers `ON CONFLICT` mechanics. See [Upserts, `RETURNING`, bulk
 > operations](../relational-fundamentals/upserts-and-bulk-operations.md).
 

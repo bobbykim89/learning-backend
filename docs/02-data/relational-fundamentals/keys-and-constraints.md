@@ -3,7 +3,7 @@ title: Keys and constraints
 phase: 02-data
 section: relational-fundamentals
 status: learning
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 ## What it is
@@ -53,12 +53,14 @@ partial unique index. Their performance side (columns, order, coverage) is
 can be declared `DEFERRABLE`; `NOT NULL` and `CHECK` cannot. PostgreSQL checks a
 non-deferrable unique constraint "immediately whenever a row is inserted or
 modified", not at the end of the statement as the SQL standard says. On
-PostgreSQL 18.7, `UPDATE collection_items SET position = position + 1` failed
-against `UNIQUE (collection_id, position)` with a duplicate key error, though no
-duplicate remained once the statement ended. Declared `DEFERRABLE INITIALLY
-IMMEDIATE`, the check moved to the end of the statement and the update passed;
-the docs warn this "can be significantly slower". Inside a transaction, `SET
-CONSTRAINTS … DEFERRED` moves the check to commit, so a swap done in two
+PostgreSQL 18.7, on a `collection_items` table (not shown below) with `UNIQUE
+(collection_id, position)` and positions 1 to 3 inserted in order, `UPDATE
+collection_items SET position = position + 1` failed with a duplicate key error,
+though no duplicate remained once the statement ended. Whether it fails depends
+on the order rows are visited: inserted 3, 2, 1, it passed. Declared `DEFERRABLE
+INITIALLY IMMEDIATE`, the check moved to the end of the statement and the update
+passed; the docs warn this "can be significantly slower". Inside a transaction,
+`SET CONSTRAINTS … DEFERRED` moves the check to commit, so a swap done in two
 statements passes.
 
 Boundaries: rejecting bad input with a useful message at the edge, which

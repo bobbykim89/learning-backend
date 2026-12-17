@@ -229,9 +229,9 @@ A chapter is one phase. Before writing it:
    blockquote that names the local slug in backticks and links the other topic.
    Cross-phase links use `Phase N — <bullet or short form>` as link text;
    same-phase links drop the prefix (see `docs/02-data/modeling-patterns/README.md`).
-   Order within a README: topic list, then `>` scope notes, then `## Chapter
-   build` last. A scope note added to a README that already has a chapter build
-   goes above the build.
+   Order within a README: topic list, then `>` scope notes, then the build
+   (`## Chapter build`, or `## Section build` in a Phase 2/3 subsection README)
+   last. A scope note added to a README that already has a build goes above it.
    Whoever writes the chapter sets the boundary, and the owner sees it when
    reviewing the chapter. There is no separate sign-off.
 
