@@ -55,3 +55,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > `hierarchies-and-recursive-queries.md` covers trees and graphs in SQL; `datastore-families.md` covers when
 > a graph database is the better fit. See [Key-value, wide-column, time-series, graph
 > databases](../beyond-relational/datastore-families.md).
+
+> `multi-tenancy.md` covers where tenant data lives and row-level security as the mechanism that scopes rows; `enforcement-points.md`
+> covers choosing where authorization is enforced (middleware, service layer or database). See [Phase 3 — Enforcement
+> points](../../03-security/authorization/enforcement-points.md).

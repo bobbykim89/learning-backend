@@ -10,3 +10,6 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 
 > `enforcement-points.md` covers where authorization specifically must be enforced; the pipeline mechanism and what belongs in it is
 > [Phase 1 — Middleware/interceptor pipelines](../../01-architecture/middleware-pipelines.md).
+
+> `enforcement-points.md` covers choosing where authorization is enforced (middleware, service layer or database); `multi-tenancy.md`
+> covers where tenant data lives and row-level security as the mechanism that scopes rows. See [Phase 2 — Multi-tenancy](../../02-data/modeling-patterns/multi-tenancy.md).
