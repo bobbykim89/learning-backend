@@ -75,7 +75,8 @@ Setup: PostgreSQL 18.7, default settings (`work_mem` 4 MB, `shared_buffers`
 128 MB, two parallel workers per gather), `TimeZone` UTC, a fresh cluster. Start
 with the 1,000,000-row `articles` table from [B-tree
 indexes](btree-indexes.md#smallest-example), first block only (no extra indexes),
-then add authors and an index on `author_id`:
+then add authors and an index on `author_id`. Estimates move by a percent or two
+each time `ANALYZE` samples again:
 
 ```sql
 CREATE TABLE authors (
@@ -181,12 +182,16 @@ WHERE au.country = 'GB' AND a.status = 'published' ORDER BY a.id LIMIT 10;
  Execution Time: 351.672 ms
 ```
 
-Both inputs are estimated well: 901,400 published articles (900,000 actual), one
-author per lookup. The first wrong number is the nested loop's: 90,140 expected,
-0 produced. The `Limit` costs 7.85 because the planner expected to stop after the
-first ten of those 90,140 rows, in id order. With none to find, it walked all
-900,000 published articles. The same query for GB drafts, where the guess happens
-to be right, used the same plan shape and took 0.2 ms.
+The outer scan is estimated well: 901,400 published articles, 900,000 actual. The
+lowest wrong number is the inner scan's: it expected about 0.1 GB authors per
+lookup (displayed rounded up to `rows=1`; 901,400 × 0.1 is the nested loop's
+90,140) and found 0 in all 9,000 loops. The `Limit` costs 7.85 because the
+planner expected to stop after the first ten of those 90,140 rows, in id order.
+With none to find, it walked all 900,000 published articles. The estimate is
+wrong because status and country are correlated across the join, which [Query
+planner statistics](query-planner-statistics.md) explains. For GB drafts the
+estimate is still wrong, by 10× the other way (about 10,000 against 100,000), but
+the plan works out: the same shape found ten rows at once and took 0.2 ms.
 
 **Spills in `BUFFERS`.** Sorting the whole table by title:
 
@@ -298,7 +303,8 @@ plus instrumentation, on the database it runs against.
 
 Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings, UTC):
 
-- Every plan, buffer count and timing above, run in order on the setup shown.
+- Every plan, buffer count and timing above, run in order on the setup shown; the
+  misestimate and the GB-draft estimate (10,077 against 100,000) again on a second fresh cluster.
 - `BUFFERS` included by default with `ANALYZE`; fractional actual rows; both listed in the 18 release notes.
 - `enable_hashjoin = off`; the timing-overhead runs (single worker); `pg_test_timing` about 25 ns per loop.
 - The Find the bug: drafts deleted by the bare form; unchanged count and a blocked `UPDATE` with `BEGIN`/`ROLLBACK`.

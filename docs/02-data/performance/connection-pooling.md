@@ -58,12 +58,11 @@ server; sessions piling up `idle in transaction` in `pg_stat_activity`.
 
 ## Why it exists (what came before)
 
-PostgreSQL inherited one process per connection from its Berkeley origins, which
-fits a few long-lived clients. CGI and early PHP opened a connection per request
-and paid the setup each time; application servers answered with in-process pools,
-and now every driver has one. Many small processes, then containers and
-serverless functions, multiplied those pools past `max_connections`, and external
-poolers such as PgBouncer put one shared pool in front of the server.
+PostgreSQL's one process per connection fits a few long-lived clients. CGI and
+early PHP opened a connection per request; application servers answered with
+in-process pools, now in every driver. Containers and serverless functions
+multiplied those pools past `max_connections`, and external poolers put one
+shared pool in front of the server.
 
 ## Smallest example
 
@@ -269,6 +268,24 @@ above stop working, some silently. Per its config docs, PgBouncer's reset query
 runs only in session mode unless `server_reset_query_always` is set, so a stray
 `SET` can reach the next client of that server connection.
 
+**Choosing an external pooler.** The properties that differ between them:
+
+- **Process model.** PgBouncer is single-threaded, one core per instance, per its
+  config docs, and scales by running several instances on one port with
+  `so_reuseport`. Multithreaded poolers (Odyssey and PgCat are current examples)
+  spread one instance over many cores.
+- **Prepared statements in transaction mode.** PgBouncer's FAQ says it tracks
+  them since 1.21.0; check any other candidate against your driver.
+- **What else it does.** Some also route reads to replicas or balance load
+  (pgpool-II, PgCat): more to configure, and one more place for routing logic.
+- **Who runs it.** A service or sidecar you operate, or a proxy your cloud or
+  managed database provides (Amazon RDS Proxy is one), which removes the
+  operating work and limits what you can configure.
+
+The questions that decide: will one core carry the peak connection and query
+rate, does the driver depend on prepared statements, and is the database
+already managed by a provider that offers a pooler?
+
 Recommendation, given those cases: start with application pools sized from
 demand, with an acquire timeout, and keep their sum under the budget at peak. Add
 an external pooler in transaction mode when processes × the smallest useful pool
@@ -296,8 +313,6 @@ no longer fits, after auditing the code for session state.
   time, and the leaked sessions keep any locks they took.
 - **No acquire timeout.** Requests hang instead of failing; health checks pass
   while traffic stalls.
-- **Budget exceeded at deploy.** Old and new processes overlap and the newest are
-  refused.
 - **Session state across borrowers.** A plain `SET` on a pooled connection stays
   for the next borrower in an application pool too; use `SET LOCAL` inside a
   transaction.
@@ -321,7 +336,7 @@ psycopg_pool 3.3.4, node-postgres 8.23.1 (pg-pool 3.14.0); code passed `mypy
 Docs-checked, not run (PgBouncer is not installed here):
 
 - Pool modes, the transaction-mode feature table, `server_reset_query` (`DISCARD ALL`)
-  and `server_reset_query_always` (0).
+  and `server_reset_query_always` (0); single-threaded, `so_reuseport` (config docs).
 - Prepared statements: the changelog says protocol-level named prepared
   statements arrived in 1.21.0, and 1.24.0 set `max_prepared_statements` to 200
   by default; the features page footnote still says it must be made non-zero.
@@ -329,7 +344,9 @@ Docs-checked, not run (PgBouncer is not installed here):
 
 Not checked:
 
-- The latency added by a pooler hop; managed poolers and proxies.
+- The latency added by a pooler hop.
+- The features attributed to Odyssey, PgCat, pgpool-II and RDS Proxy, named only
+  as examples, were not checked this session.
 - The history in "Why it exists" is from memory.
 
 Candidate for `practiced`: the section build, causing pool exhaustion on purpose

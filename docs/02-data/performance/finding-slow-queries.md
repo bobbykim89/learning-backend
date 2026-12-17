@@ -221,7 +221,9 @@ classification](../../03-security/data-protection-and-operations/pii-and-data-cl
 and parameters; often the only way to see a plan that only goes wrong there.
 **Against:** a full plan per slow statement in the log, and with `log_analyze`
 every statement is timed node by node in case it turns out slow, which the docs
-warn "can have an extremely negative impact on performance".
+warn "can have an extremely negative impact on performance". The plans are as
+sensitive as the statement log: they list the parameters, and a custom plan
+prints the values inline in its conditions.
 
 **`pg_stat_statements`, for.** The whole workload, ranked by SQL, cheaply. It
 finds chatty statements and shows trends. **Against:** no single execution, no
@@ -249,8 +251,10 @@ high, so the outliers arrive with their plans.
 - **Is the complaint one slow endpoint, or database load and cost?** One endpoint
   points to mean and max time, and to the log; load points to total time.
 - **Can the logs hold user data, and who can read them?** If not, keep
-  thresholds high or set `log_parameter_max_length = 0`, which on 18.7 dropped
-  the `Parameters:` lines.
+  thresholds high and set both `log_parameter_max_length = 0` and
+  `auto_explain.log_parameter_max_length = 0`. Even then an `auto_explain` plan
+  showed `Filter: (title <> 'my-secret-param'::text)` on 18.7, so treat its
+  output as sensitive, or leave it off where the logs are not protected.
 - **Is the server already near its limit on tiny statements?** Then the few
   percent above matter; measure them on your workload, and lower
   `auto_explain.sample_rate` or leave `log_analyze` off.
@@ -266,8 +270,8 @@ high, so the outliers arrive with their plans.
 - **Ranking the wrong window**, as in the Find the bug.
 - **A threshold that hides the load.** A slow-query log alone shows the slow
   statements and misses the chatty ones.
-- **Sensitive logs.** Parameters and query text land in a log pipeline that may
-  not be protected like the database.
+- **Sensitive logs.** Parameters, query text and plans with literal values land
+  in a log pipeline that may not be protected like the database.
 - **Silent eviction.** More statement shapes than `pg_stat_statements.max`, so
   rarely called but expensive ones drop out.
 - **Blaming the plan for a wait.** A high mean on a trivial statement is usually
@@ -286,12 +290,15 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings, U
 - Defaults from `pg_settings`: `log_min_duration_statement` −1, `pg_stat_statements.max` 5000, `save` on, `track` top, `auto_explain.sample_rate` 1, `log_timing` on.
 - Columns present in extension version 1.12: `stats_since`, `dealloc`, the reset function's arguments.
 - Parameters logged for the extended protocol, and removed by `log_parameter_max_length = 0`.
+- `auto_explain` logging `Query Parameters:` with that setting at 0, until its own
+  `auto_explain.log_parameter_max_length` (default −1) was 0; values inline in the plan either way.
 - The overhead runs above; counters surviving a fast (clean) restart; the Find the bug and its fix.
 
 Not checked:
 
-- Which versions introduced `stats_since`, the sampling settings and the
-  `*_exec_time` column names; older servers may lack them.
+- Which versions introduced `stats_since`, the sampling settings,
+  `auto_explain.log_parameter_max_length` and the `*_exec_time` column names;
+  older servers may lack them.
 - Overhead under a write-heavy workload, or on a host with a slow clock.
 - Loading `auto_explain` through `session_preload_libraries` (docs only).
 - Managed services' defaults for these modules.
