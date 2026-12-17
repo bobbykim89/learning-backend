@@ -2,7 +2,7 @@
 title: Python's execution model
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -174,9 +174,25 @@ The argument against async as a default deserves stating, since the ecosystem
 assumes it: sync code with threads is easier to reason about, easier to profile,
 and cannot be sabotaged by one blocking call. If a service is I/O-bound but
 modest in connection count, a threaded WSGI deployment is simpler and fast
-enough. What would change that: connection count, long-lived connections
-(WebSockets, SSE), or a fan-out pattern where one request awaits many
-dependencies — all of which favour async decisively.
+enough.
+
+### What would change the answer
+
+- **How many connections?** If the service is I/O-bound but modest in
+  connection count, a threaded WSGI deployment is simpler and fast enough. A high
+  connection count favours async decisively.
+- **Are connections long-lived — WebSockets, SSE?** If so, that favours async
+  decisively.
+- **Does one request await many dependencies (fan-out)?** If so, that favours
+  async decisively.
+- **Does every dependency have an async driver?** If a critical library is
+  synchronous only, asyncio is wrong; threads are right for blocking calls you
+  cannot avoid.
+- **Does CPU work sit in the request path?** Then neither asyncio nor threads
+  will do: in asyncio every connection pays for it, and threads give no CPU
+  parallelism for pure-Python code. Use processes — unless data must move
+  constantly, because pickling dominates, and remember they multiply memory and
+  downstream connection counts.
 
 ## Failure modes & operational cost
 

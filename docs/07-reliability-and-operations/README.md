@@ -22,3 +22,10 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 - [Disaster recovery: RPO/RTO, failover strategy, multi-AZ vs multi-region](disaster-recovery.md)
 - [Chaos engineering and game days](chaos-engineering.md)
 - [Capacity planning and forecasting](capacity-planning.md)
+
+> `backups.md` covers backup strategy and restore testing, whoever runs the database; which backup and recovery
+> features a managed offering includes and what they cost is `managed-databases.md`. See
+> [Phase 8 — Managed relational databases](../08-infrastructure-and-delivery/managed-databases.md).
+
+> `logging-in-production.md` covers correlation, sampling, levels and cost at scale; why structure and the shape of a log line are
+> [Phase 0 — Structured logging from day one](../00-mental-models/structured-logging-basics.md).

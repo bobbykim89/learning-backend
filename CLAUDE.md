@@ -8,8 +8,16 @@ package manifests, no build step. Code examples live inline in `.md` files as
 fenced blocks.
 
 The root `README.md` is the curriculum: twelve phases (Phase 0–11) plus six
-capstone projects, 265 topic bullets, each scoped to one 30–90 minute study
+capstone projects, 268 topic bullets, each scoped to one 30–90 minute study
 session. The `docs/` tree mirrors that curriculum exactly.
+
+This is a principles book first, and a decision handbook afterwards. It is read
+one chapter (one phase) at a time, with a small build after each, and later used
+as a reference when a real decision has to be made. Principles outrank code
+because AI now writes much of the code: what stays with the engineer is knowing
+the principles well enough to choose an architecture that fits the situation.
+Every topic is therefore written to help make the decision it bears on, not only
+to explain the concept.
 
 Capstone project code lives in separate repositories. `capstones/` here holds
 notes and design decisions only.
@@ -19,6 +27,7 @@ notes and design decisions only.
 ```
 docs/
   README.md                     index of phases
+  decisions.md                  decision index: the handbook's way in
   00-mental-models/
   01-architecture/
   02-data/                      has subsection subfolders
@@ -38,6 +47,8 @@ docs/
 Every folder has a `README.md` listing its topics as links. A link may point at
 a file that does not exist yet — that is the naming contract for a topic not yet
 studied, not a broken link to fix.
+
+Each phase README gets a `## Chapter build` section when its chapter is written (see Writing a chapter).
 
 Only Phase 2 and Phase 3 nest, because only they have `###` subsections in the
 root README. Do not invent subsections for the other phases.
@@ -91,12 +102,17 @@ updated: YYYY-MM-DD
 
 ## Tradeoffs & when it's wrong
 
+### What would change the answer
+
 ## Failure modes & operational cost
 
 ## Open questions / to verify
 
 ## Sources
 ```
+
+The `### What would change the answer` subsection is conditional: include it only
+if the topic bears on a decision, and delete the heading otherwise.
 
 `phase:` is the numbered phase folder — `02-data`, not `performance`. A topic inside a
 Phase 2 or Phase 3 subsection adds a second field naming that subfolder:
@@ -110,6 +126,26 @@ section: performance
 
 Leave a section empty rather than padding it. An empty **Tradeoffs** or **Open
 questions** section is useful signal that the topic is not finished.
+
+`### What would change the answer` goes last inside `## Tradeoffs & when it's
+wrong`. It holds 3–6 bullets. Each bullet states a fact about the reader's system
+and which way it points, for example: "Must a login be revocable before it
+expires? If so, a JWT alone won't do: you need server-side state." Listing
+factors without saying where they point is not enough. A topic that informs no
+decision leaves the subsection out rather than inventing one. There is one such
+block per topic, never a separate "what would change" paragraph as well.
+
+### Tool-heavy topics
+
+Some bullets mostly compare products. Their bullet text stays as it is, so the
+slug and link contracts are untouched, but the doc is written as *how to choose a
+<category>*: the properties that actually differ, the questions about the system
+that decide between them, and the named tools as current examples of points in
+that space. Anything version-specific goes in **Open questions / to verify**.
+Categories: ORMs, migration tools, frameworks, brokers, task queues,
+durable-execution engines, policy engines, identity providers, DI containers,
+profilers, load-testing tools, IaC tools, PaaS options, distributed SQL, managed
+databases.
 
 ## Status
 
@@ -140,6 +176,77 @@ the sections are:
 
 The project code itself lives in its own repository. What belongs here is the
 reasoning and the evidence — the decisions, the failures, and the numbers.
+
+## Decision index
+
+`docs/decisions.md` is the way into the book when it is used as a handbook; the
+phases are the way through it as a course.
+
+- Entries are grouped under `##` theme headings (Data stores and modeling,
+  Concurrency and runtimes, Network and protocols, API shape, Observability), not by phase, because
+  a decision routinely spans several phases.
+- Each entry is a decision phrased the way it arrives, as a question, followed by
+  links to the topics that inform it.
+- Each entry is a single list item on **one line**, with no wrapping, because
+  checks read the file line by line. The question ends in `?` inside the bold:
+
+  ```markdown
+  - **N+1 queries, or one big JSONB document?** — [JSONB vs normalized columns](02-data/modeling-patterns/jsonb-vs-normalized-columns.md), [The N+1 problem](02-data/orms-and-access-layers/n-plus-one.md)
+  ```
+
+- Reuse an existing `##` heading in `docs/decisions.md` before adding a new one.
+  Extend an existing entry's links rather than adding a second phrasing of the
+  same question. Every topic with a `### What would change the answer`
+  subsection appears in at least one entry.
+- Link targets come from slugs the folder READMEs already define. Links to topics
+  not yet written are allowed; that is the naming contract again.
+- Version-specific claims do not go in entries.
+- The index grows chapter by chapter, as each chapter's decisions are added.
+
+## Writing a chapter
+
+A chapter is one phase. Before writing it:
+
+1. **Decision check.** List the real decisions the chapter should help with,
+   phrased as questions. Map each to its topics. A decision with no topic gets
+   one, through "Adding a topic".
+2. **Overlap check.** For each topic that touches another phase's topic, decide
+   the boundary and record it as a scope note in both folder READMEs, using a `>`
+   blockquote that names the local slug in backticks and links the other topic.
+   Cross-phase links use `Phase N — <bullet or short form>` as link text;
+   same-phase links drop the prefix (see `docs/02-data/modeling-patterns/README.md`).
+   Order within a README: topic list, then `>` scope notes, then `## Chapter
+   build` last. A scope note added to a README that already has a chapter build
+   goes above the build.
+   Whoever writes the chapter sets the boundary, and the owner sees it when
+   reviewing the chapter. There is no separate sign-off.
+
+Then:
+
+3. Write the topics.
+4. Add the chapter's decisions to `docs/decisions.md`.
+5. Write the `## Chapter build` section.
+
+### Chapter build
+
+Each phase folder's `README.md` has a `## Chapter build` section after the topic
+list. For Phases 2 and 3 it goes in the phase README, not the subsection
+READMEs. It has four fields, written as bold-labelled paragraphs, not list items,
+in this order:
+
+**Build:** one small project, sized to an evening or a weekend, that forces the
+chapter's central decisions into code.
+
+**Exercises:** the topics it puts into practice.
+
+**Done when:** a concrete, checkable outcome, ideally a measurement or an
+observed failure.
+
+**Result:** `_Not built yet._` until built. Then a link to the code and a few
+lines on what was decided and what surprised.
+
+Build code lives outside this repository, like the capstones. Finishing the build
+is what earns `status: practiced` for the topics it exercised.
 
 ## How to teach here
 

@@ -2,7 +2,7 @@
 title: Sockets and file descriptors
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -164,9 +164,20 @@ where deployments get surprised.
 strands ports in `TIME_WAIT` on your side at volume — see
 [TCP fundamentals](tcp-fundamentals.md).
 
-What would change the answer: connection lifetime and fan-out. A service calling
-three backends with keep-alive needs a very different limit from one calling
-three hundred.
+### What would change the answer
+
+- **Does the descriptor count plateau under steady load, or climb without
+  bound?** Plateauing high means size the limit. Climbing means find the leak —
+  a higher ceiling only gives the same leak a longer fuse.
+- **Does the workload genuinely need many concurrent connections — a proxy, a
+  WebSocket gateway, an event-loop server holding tens of thousands of sockets?**
+  If so, raising the limit is right.
+- **What is the fan-out?** Keep-alive holds one descriptor per idle connection,
+  multiplied by hosts and by worker count. A service calling three backends with
+  keep-alive needs a very different limit from one calling three hundred.
+- **How long do connections live?** Long-lived pooled connections remove
+  handshake cost and hold descriptors. Closing eagerly frees descriptors, costs
+  handshakes, and strands ports in `TIME_WAIT` on your side at volume.
 
 ## Failure modes & operational cost
 

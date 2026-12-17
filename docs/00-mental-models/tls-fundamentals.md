@@ -2,7 +2,7 @@
 title: TLS fundamentals
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -183,9 +183,7 @@ operational simplicity matters.
 
 **mTLS everywhere** removes shared secrets and gives strong workload identity. It
 costs a certificate lifecycle for every service, and its failure mode is a total
-outage on expiry rather than a degraded one. What would change the answer: whether
-you have automated issuance and rotation. Without that, mTLS is an outage
-scheduled for a date you have forgotten.
+outage on expiry rather than a degraded one.
 
 **Certificate pinning** defeats a compromised CA. It also breaks your service when
 you rotate, and the broken clients are the ones you cannot update — mobile apps in
@@ -197,6 +195,22 @@ for anything that mutates.
 **Short-lived certificates** make revocation mostly unnecessary and force
 automation, which is a benefit disguised as a cost. They are wrong wherever
 issuance cannot be automated, because then you have merely shortened the fuse.
+
+### What would change the answer
+
+- **Do you have automated certificate issuance and rotation?** Without it, mTLS
+  is an outage scheduled for a date you have forgotten, and short-lived
+  certificates have merely shortened the fuse. With it, mTLS removes shared
+  secrets and gives strong workload identity, and short-lived certificates make
+  revocation mostly unnecessary.
+- **Is the internal network trusted-ish, and does operational simplicity
+  matter?** Then terminating at the edge is right, conceding a plaintext internal
+  hop and a second parser that must agree with yours.
+- **Is this a high-threat context?** Certificate pinning is rarely worth it outside
+  high-threat contexts: it defeats a compromised CA, and breaks your service when you
+  rotate — for clients you cannot update, such as mobile apps in the field.
+- **Is the request idempotent?** 0-RTT saves a round trip and admits replay: right
+  for idempotent GETs, wrong for anything that mutates.
 
 ## Failure modes & operational cost
 

@@ -2,7 +2,7 @@
 title: CPU-bound vs I/O-bound work
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -164,8 +164,24 @@ The honest position is that most services are mixed, and the useful engineering
 move is to *separate* them: keep the request path I/O-bound and push CPU-bound
 work off it — a thread pool, a worker process, or a queue.
 
-What would change the answer: measurement. Also payload size, which can flip a
-handler's classification without a line of code changing.
+### What would change the answer
+
+- **How do wall-clock time and CPU time compare for the operation?** If wall
+  time is far above CPU time, it waited: it is I/O-bound, concurrency multiplies
+  throughput, and extra cores do almost nothing. If they are close, it computed:
+  it is CPU-bound, and only more cores — or less work — help.
+- **What does utilisation look like under load?** Cores pinned near 100% with
+  modest throughput means CPU-bound. Low CPU with rising latency means you are
+  waiting — on a dependency, a lock, a connection pool, or a queue. More workers
+  can help there, but check downstream limits first: each holds database
+  connections, and the bottleneck moves rather than disappears.
+- **How large are the payloads, and how much do they vary?** Payload size can
+  flip a handler's classification without a line of code changing. A handler
+  that is I/O-bound at p50 can be CPU-bound at p99, so classify at the tail.
+- **Does the request path run on an event loop?** If so, a CPU-bound stretch in
+  one handler adds latency to every connection on the loop: keep the request
+  path I/O-bound and push CPU-bound work off it — a thread pool, a worker
+  process, or a queue.
 
 ## Failure modes & operational cost
 

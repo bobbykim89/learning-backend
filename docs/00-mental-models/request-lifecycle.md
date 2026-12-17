@@ -2,7 +2,7 @@
 title: The lifecycle of a request
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -130,10 +130,6 @@ non-HTTP protocol, and where a framework denies needed control. It is wrong for
 anything user-facing: framing, chunked encoding, header limits, and timeouts are
 security-relevant and tedious to get right.
 
-What would change that: a protocol that is simple and entirely yours — a
-length-prefixed internal wire format — removes the boundary ambiguity that makes
-hand-rolled HTTP dangerous.
-
 **Keep-alive vs close.** Reuse removes 2–3 round trips per request and is
 almost always right. It costs a held file descriptor per idle connection, and it
 is the precondition for request-smuggling bugs when framing is wrong.
@@ -143,6 +139,23 @@ lets the proxy inspect and route; it means plaintext on the internal hop, and it
 puts a second HTTP parser in the path that must agree with yours about where
 requests end. Terminating in the application keeps the path encrypted end to end
 at the cost of certificate distribution.
+
+### What would change the answer
+
+- **Is the protocol simple and entirely yours — a length-prefixed internal wire
+  format?** If so, hand-rolling the socket layer is reasonable, because that
+  removes the boundary ambiguity that makes hand-rolled HTTP dangerous. If it is
+  anything user-facing, do not hand-roll: framing, chunked encoding, header
+  limits, and timeouts are security-relevant and tedious to get right.
+- **Is framing correct in every parser on the path?** Keep-alive removes 2–3
+  round trips per request and is almost always right, at the cost of a held file
+  descriptor per idle connection. If framing is wrong anywhere, reuse is the
+  precondition for request-smuggling bugs.
+- **Must the internal hop be encrypted?** If so, terminate TLS in the
+  application, at the cost of certificate distribution. If not, terminating at a
+  proxy centralises certificates and lets it inspect and route — but puts a
+  second HTTP parser in the path that must agree with yours about where requests
+  end.
 
 ## Failure modes & operational cost
 

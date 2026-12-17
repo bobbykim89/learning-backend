@@ -2,7 +2,7 @@
 title: Blocking the event loop
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -194,9 +194,25 @@ result later.
 means it takes N concurrent bad requests to stall the service instead of one.
 That raises the bar without changing the failure.
 
-What would change the choice: how large the work is, whether the result is needed
-synchronously, and whether the input size is attacker-controlled. That last one
-turns a performance question into a denial-of-service question.
+### What would change the answer
+
+- **How large is the work?** If it is modest and must stay on the request path,
+  chunking with periodic yields is enough. If it is genuinely large, chunking
+  still consumes the whole worker and leaves total latency unchanged: offload it
+  or queue it.
+- **Is the work blocking I/O or real CPU work?** Blocking I/O and bounded CPU
+  work go to a thread. Real CPU work goes to a process or worker thread — in
+  CPython a thread does not help pure-Python CPU work at all, because of the GIL.
+- **Is the data large relative to the computation?** If so, offloading to a
+  process or worker thread is a loss, because the arguments and results must be
+  serialised. Sending 5 MB to a worker to save 3 ms is a loss.
+- **Is the result needed synchronously?** If the caller does not need it now, a
+  queue is the only option that actually removes the load, at the cost of a
+  broker, a worker fleet, and a way for the client to collect the result later.
+- **Is the input size attacker-controlled?** If so, this is a denial-of-service
+  question rather than a performance one: unbounded input means a small, cheap
+  request rate can take the service down, and adding more workers only raises
+  the bar.
 
 ## Failure modes & operational cost
 

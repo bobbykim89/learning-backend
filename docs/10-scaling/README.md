@@ -25,3 +25,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `rate-limiting-algorithms.md` and `distributed-rate-limiting.md` cover mechanism and
 > coordination; rate limiting as an abuse-prevention control lives in
 > [Phase 3 — Rate limiting and abuse prevention](../03-security/data-protection-and-operations/rate-limiting-as-security.md).
+
+> `distributed-sql.md` covers databases that spread writes or storage across nodes to scale; hosting and
+> operating a single-primary relational database is `managed-databases.md` (Aurora appears in both, from these
+> two angles). See [Phase 8 — Managed relational databases](../08-infrastructure-and-delivery/managed-databases.md).

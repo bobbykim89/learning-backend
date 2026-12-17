@@ -2,7 +2,7 @@
 title: Process vs thread vs coroutine
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -183,8 +183,29 @@ key dependency is synchronous — one blocking driver call inside a coroutine
 stalls every other connection on that loop, and the symptom is *global* latency
 rather than a slow endpoint, which makes it maddening to attribute.
 
-What would change the recommendation: the shape of the work, not taste. Measure
-where time goes first; the answer picks the primitive.
+### What would change the answer
+
+The shape of the work, not taste. Measure where time goes first; the answer picks
+the primitive.
+
+- **Is the work mostly waiting or mostly computing?** If it is overwhelmingly
+  waiting, coroutines fit and extra cores buy little. If it is computing, only
+  parallelism helps — processes, which also escape a global interpreter lock —
+  and no amount of `async` will.
+- **Does every blocking call have an async equivalent?** If you control the
+  libraries and it does, coroutines fit. If a key dependency is synchronous — a
+  driver with no async version, a C library, a filesystem API — run it on a
+  thread; one blocking call inside a coroutine stalls every other connection on
+  that loop.
+- **Do you need crash isolation?** If so, use processes: a crash kills one and
+  leaves the rest running.
+- **Must tasks share large or subtle mutable state?** Large shared state rules
+  out processes, because you pay serialisation on every exchange. Subtle shared
+  state rules out threads, because preemption means the bug appears once a week
+  under load and never in a test.
+- **How many concurrent connections?** At high connection counts threads are
+  wrong as a general concurrency strategy; in the cost model above, a coroutine
+  costs KBs where a thread reserves a stack.
 
 ## Failure modes & operational cost
 

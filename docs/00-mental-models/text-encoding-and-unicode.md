@@ -2,7 +2,7 @@
 title: Text encoding and Unicode
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -171,8 +171,24 @@ names; it also admits homoglyph impersonation. The resolution is usually two
 fields — a display name that is permissive, and a login identifier that is
 restricted and normalized.
 
-What would change these: whether the field is compared, displayed, or stored, and
-whether an attacker chooses its contents.
+### What would change the answer
+
+- **Is the field compared — for equality, lookup, or uniqueness?** Normalize at
+  the boundary, once, to NFC, before validation, then compare. Compare bytes for
+  secrets and normalized code points for identifiers; case-insensitive matching
+  for security decisions is a bug generator.
+- **Is the field displayed?** Count its length in grapheme clusters, which
+  matches what users perceive, at the cost of a segmentation dependency and a
+  limit no database column can enforce.
+- **Is the field bound by storage?** Count its length in bytes, which matches
+  storage and produces limits users find arbitrary.
+- **Must the data be returned byte-exact — cryptographic material, signatures
+  over exact bytes, content whose fidelity is the point?** Then do not apply NFC
+  to it blindly.
+- **Does an attacker choose its contents?** Then arbitrary Unicode admits
+  homoglyph impersonation: split it into a permissive display name and a login
+  identifier that is restricted and normalized. Restricting identifiers to a
+  limited script set is usually a better tool than aggressive NFKC folding.
 
 ## Failure modes & operational cost
 

@@ -2,7 +2,7 @@
 title: Time, timezones, and clocks
 phase: 00-mental-models
 status: learning
-updated: 2026-08-17
+updated: 2026-12-16
 ---
 
 ## What it is
@@ -179,8 +179,21 @@ conversion gives consistent rendering and needs an up-to-date tz database
 server-side; client conversion offloads it and relies on the client's zone being
 correct, which for a shared or server-rendered view it may not be.
 
-What would change these: whether the time is in the past, and whether a human ever
-reads the raw value.
+### What would change the answer
+
+- **Is the time in the past, or a future local event?** For an instant that
+  already happened, store UTC: converting is lossless and the answer never
+  changes. For a future local event, storing UTC is wrong — store the local
+  date-time plus the IANA zone id, and compute the instant at read time.
+- **Does a human ever read the raw value?** If so — APIs read by humans, logs —
+  use ISO strings, which are self-describing and debuggable. For internal
+  high-volume records, use epoch integers with the unit in the field name.
+- **Is it a date with no time, like a birthday?** Store it as a `date`.
+  Converting it to an instant invents one, and midnight UTC becomes the previous
+  day for anyone west of UTC.
+- **Is the view shared or server-rendered?** Then the client's zone may not be
+  correct: convert to the user's zone in the backend, which needs an up-to-date
+  tz database server-side. Otherwise client conversion offloads it.
 
 ## Failure modes & operational cost
 
