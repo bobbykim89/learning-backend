@@ -89,7 +89,8 @@ class Root:
         await self.pool.close()
 
 async def build_root(config: Config) -> Root:
-    pool = await asyncpg.create_pool(config.database_url, max_size=config.db_pool_size)
+    pool = await asyncpg.create_pool(
+        config.database_url, min_size=1, max_size=config.db_pool_size)
     mailer = SmtpMailer(config.smtp_host, port=config.smtp_port)
     now = lambda: datetime.now(timezone.utc)
 
@@ -216,13 +217,13 @@ app.listen(config.port);
 <details><summary>Answer</summary>
 
 `makeSignupService` runs **inside the handler**, so every signup request builds a
-new `Pool` and a new `SmtpMailer`, and nothing ever closes them. The wiring code
+new `Pool` and a new `SmtpMailer`. Nothing calls `end()` on them, so their
+connections linger until the idle timeout. The wiring code
 is correct; the problem is when it runs, which is per request instead of once at
 startup.
 
 Why it gets past review and testing: one request at a time, as in development and
-in most tests, behaves perfectly. Under load, every request opens its own pool,
-and each pool holds connections open while idle until its idle timeout expires.
+in most tests, behaves perfectly. Under load, every request opens its own pool.
 Postgres has a fixed `max_connections`. Once a burst of signups fills it, *every*
 service sharing that database starts failing to connect, not just signup. The
 SMTP connections leak the same way. Each request also pays for a fresh database
@@ -266,11 +267,11 @@ of plumbing that buys nothing yet.
 
 **The case for one composition root.** The whole graph is readable in one file,
 and the type checker validates it: a missing argument is a compile error, not a
-runtime surprise. Importing a module has no side effects, so tests, migration
-runners and `--help` never open sockets. Startup order and teardown are explicit,
-which graceful shutdown needs. Two configurations in one process (parallel test
-workers, a second tenant) cost nothing. Every lifetime decision is visible in one
-place, so a reviewer can spot the Find the bug above by reading a single file.
+runtime surprise. Importing a module has no side effects. Startup order and
+teardown are explicit, which graceful shutdown needs. Two configurations in one
+process (parallel test workers, a second tenant) cost nothing. Every lifetime
+decision is visible in one place, so a reviewer can spot the Find the bug above
+by reading a single file.
 
 **The costs of the root.** It grows to hundreds of lines in a large service and
 becomes a merge-conflict hotspot. Adding a dependency to a deep class means
@@ -289,7 +290,7 @@ service that does I/O and has tests, split into per-feature builder functions
 
 - **Does importing any module open a connection or read an environment
   variable today?** Then move that construction into a root. Import-time side
-  effects break test collection, CLIs and tooling in ways that are hard to trace.
+  effects break tooling in ways that are hard to trace.
 - **Does the codebase have more than one entry point** (HTTP, worker, CLI)? Then
   write one shared `build_services(config)` and a thin root per entry point that
   adds only its transport. Without the shared builder, the roots drift apart.
@@ -330,9 +331,10 @@ whenever a constructor signature changes.
 
 Not checked against primary docs in this session unless noted:
 
-- asyncpg: `asyncpg.create_pool(dsn, max_size=...)` and `Pool.close()`.
-  Existence was checked in the asyncpg API reference; parameter names and
-  defaults were not.
+- asyncpg: `asyncpg.create_pool(dsn, min_size=..., max_size=...)` and
+  `Pool.close()`. Checked in the asyncpg 0.32.0 source: `min_size` defaults to 10,
+  and `min_size > max_size` raises `ValueError`, so the root passes `min_size=1`
+  to keep a `DB_POOL_SIZE` below 10 from crashing startup. Recheck on upgrade.
 - node-postgres (`pg`): `new Pool({ connectionString, max })` and `pool.end()`.
   Existence was checked in the pool docs. Whether connections open lazily on
   first query, and the default idle timeout (believed to be 10 seconds), were not.
@@ -341,8 +343,6 @@ Not checked against primary docs in this session unless noted:
 - Express: `express()`, `express.json()`, `app.use(router)`, `Router()`,
   `req.body`, `res.status().json()`, `app.listen()` returning a Node
   `http.Server`, `server.close(callback)`, and `next(err)`.
-- Standard library: `dataclasses.dataclass(frozen=True)`, `asyncio.run`,
-  `datetime.now(timezone.utc)`; stable, listed for completeness.
 - Node: `process.on("SIGTERM", ...)`, and whether `server.close` waits for
   idle keep-alive connections (believed not to, in older Node versions).
 - FastAPI: that the startup hook is the `lifespan` handler in current versions,

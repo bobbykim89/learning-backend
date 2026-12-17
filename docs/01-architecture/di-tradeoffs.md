@@ -87,6 +87,7 @@ A daily reminder job in a service wired with `dependency-injector`.
 
 ```python
 # app/container.py
+from datetime import date
 from dependency_injector import containers, providers
 
 class Container(containers.DeclarativeContainer):
@@ -97,9 +98,11 @@ class Container(containers.DeclarativeContainer):
     session_factory = providers.Singleton(make_session_factory, config.database_url)
     users = providers.Factory(UserRepository, session_factory=session_factory)
     mailer = providers.Singleton(SmtpMailer, host=config.smtp_host)
+    clock = providers.Object(date.today)
 
 
 # app/jobs/reminders.py
+from collections.abc import Callable
 from datetime import date, timedelta
 from dependency_injector.wiring import Provide, inject
 from app.container import Container
@@ -108,9 +111,10 @@ from app.container import Container
 def send_trial_reminders(
     users: UserRepository = Provide[Container.users],
     mailer: SmtpMailer = Provide[Container.mailer],
+    today: Callable[[], date] = Provide[Container.clock],
 ) -> int:
     sent = 0
-    for user in users.trial_ending_on(date.today() + timedelta(days=3)):
+    for user in users.trial_ending_on(today() + timedelta(days=3)):
         mailer.send_trial_reminder(user)
         sent += 1
     return sent
@@ -128,9 +132,10 @@ scheduler.run_forever()
 
 # tests/test_reminders.py
 def test_sends_one_reminder_per_expiring_trial():
-    users = InMemoryUsers([trial_user(ends=date.today() + timedelta(days=3))])
+    day = date(2026, 3, 1)
+    users = InMemoryUsers([trial_user(ends=day + timedelta(days=3))])
     mailer = RecordingMailer()
-    assert send_trial_reminders(users=users, mailer=mailer) == 1
+    assert send_trial_reminders(users=users, mailer=mailer, today=lambda: day) == 1
 ```
 
 <details><summary>Answer</summary>
@@ -142,9 +147,10 @@ it supplies nothing. Python falls back to the parameter defaults, which are the
 `trial_ending_on` on a marker object instead of a repository, and the job fails.
 
 Everything before that point is green. The type checker does not complain about
-the defaults (see Open questions). The test passes because it supplies both arguments explicitly, which bypasses
-the container. The job process starts and schedules cleanly. The first sign is a
-morning without reminder emails, plus a traceback in a log nobody watches.
+the defaults (see Open questions). The test passes because it supplies every
+argument explicitly, which bypasses the container. The job process starts and
+schedules cleanly. The first sign is a morning without reminder emails, plus a
+traceback in a log nobody watches.
 
 That is the magic-versus-explicitness cost in one line: whether a parameter is
 filled depends on a list of module names in another file.
@@ -160,7 +166,8 @@ Fixes, from least to most explicit:
 # app/jobs/main.py
 container = Container()
 container.config.from_dict(load_config())
-scheduler.daily("09:00", lambda: send_trial_reminders(container.users(), container.mailer()))
+scheduler.daily("09:00", lambda: send_trial_reminders(
+    container.users(), container.mailer(), container.clock()))
 ```
 
 Option 2 confines the container to the entry point, which is where a composition
@@ -214,10 +221,10 @@ points so that classes do not depend on it.
 - **Is cold start user-visible** (serverless, scale to zero)? Then measure
   container bootstrap, and prefer lazy resolution or explicit wiring of only what
   each handler needs.
-- **Do you want wiring mistakes reported in the editor?** Only explicit wiring
-  gives that, because the type checker sees every constructor call. A container
-  can at best fail at startup, and needs a test that resolves every entry
-  point's top-level objects to do even that.
+- **Does CI already enforce a type checker** (mypy, pyright, `tsc --strict`)?
+  Then explicit wiring is checked for free, because the checker sees every
+  constructor call, and a container gives that up. Without one, that advantage
+  of explicit wiring mostly disappears.
 - **Do readers trace construction by reading code** (frequent newcomers, heavy
   AI-assisted editing)? Then explicit wiring is cheaper for every one of them.
 

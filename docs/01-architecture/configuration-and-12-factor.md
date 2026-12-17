@@ -53,9 +53,10 @@ twelve factors from work on the Heroku platform; containers and orchestrators
 later made environment variables the default interface to a process.
 
 Fail-fast answers the other common failure, config read lazily where it is used:
-`os.environ["SMTP_HOST"]` in the mail code raises when the first email is sent,
-long after the deploy looked healthy (worked through in
-[Inversion of Control and DI](inversion-of-control-and-di.md)). Reading
+`os.environ["SMTP_HOST"]` in the mail code raises wherever that code first runs,
+which may be long after the deploy looked healthy
+([Inversion of Control and DI](inversion-of-control-and-di.md) shows it failing at
+construction and at import). Reading
 everything at startup moves the failure to the deploy, when someone is watching.
 
 ## Smallest example
@@ -147,60 +148,43 @@ integers are digits only, so `"0x10"` and `" 12"` are rejected in both):
 export class ConfigError extends Error {}
 
 type Env = Record<string, string | undefined>;
-
-class EnvReader {
-  readonly errors: string[] = [];
-  constructor(private readonly env: Env) {}
-
-  required(name: string): string {
-    const value = this.env[name] ?? "";
-    if (!value) this.errors.push(`${name} is required`);
-    return value;
-  }
-
-  integer(name: string, fallback: number, low: number, high: number): number {
-    const raw = this.env[name] ?? "";
-    if (!raw) return fallback;
-    const value = Number(raw);
-    if (!/^[0-9]+$/.test(raw) || value < low || value > high) {
-      this.errors.push(`${name} must be an integer from ${low} to ${high}, got ${JSON.stringify(raw)}`);
-      return fallback;
-    }
-    return value;
-  }
-
-  choice<T extends string>(name: string, options: readonly T[], fallback?: T): T {
-    const raw = this.env[name] || fallback;
-    if (raw === undefined) {
-      this.errors.push(`${name} is required, one of ${options.join(", ")}`);
-      return options[0];
-    }
-    const match = options.find((option) => option === raw);
-    if (match === undefined) {
-      this.errors.push(`${name} must be one of ${options.join(", ")}, got ${JSON.stringify(raw)}`);
-      return options[0];
-    }
-    return match;
-  }
-}
-
 const LOG_LEVELS = ["debug", "info", "warning", "error"] as const;
 
-export type Config = Readonly<{
-  databaseUrl: string; port: number; dbPoolSize: number; logLevel: (typeof LOG_LEVELS)[number];
-}>;
-
-export function loadConfig(env: Env): Config {
-  const read = new EnvReader(env);
-  const config: Config = {
-    databaseUrl: read.required("DATABASE_URL"),
-    port: read.integer("PORT", 8080, 1, 65535),
-    dbPoolSize: read.integer("DB_POOL_SIZE", 10, 1, 100),
-    logLevel: read.choice("LOG_LEVEL", LOG_LEVELS, "info"),
+export function loadConfig(env: Env) {
+  const errors: string[] = [];
+  const required = (name: string): string => {
+    const value = env[name] ?? "";
+    if (!value) errors.push(`${name} is required`);
+    return value;
   };
-  if (read.errors.length > 0) throw new ConfigError(read.errors.join("; "));
+  const integer = (name: string, fallback: number, low: number, high: number): number => {
+    const raw = env[name] ?? "";
+    if (!raw) return fallback;
+    if (/^[0-9]+$/.test(raw) && Number(raw) >= low && Number(raw) <= high) return Number(raw);
+    errors.push(`${name} must be an integer from ${low} to ${high}, got ${JSON.stringify(raw)}`);
+    return fallback;
+  };
+  const choice = <T extends string>(name: string, options: readonly T[], fallback?: T): T => {
+    const raw = env[name] || fallback;
+    const match = options.find((option) => option === raw);
+    if (match === undefined) {
+      const list = options.join(", ");
+      errors.push(raw === undefined ? `${name} is required, one of ${list}`
+        : `${name} must be one of ${list}, got ${JSON.stringify(raw)}`);
+    }
+    return match ?? options[0];
+  };
+
+  const config = Object.freeze({
+    databaseUrl: required("DATABASE_URL"),
+    port: integer("PORT", 8080, 1, 65535),
+    dbPoolSize: integer("DB_POOL_SIZE", 10, 1, 100),
+    logLevel: choice("LOG_LEVEL", LOG_LEVELS, "info"),
+  });
+  if (errors.length > 0) throw new ConfigError(errors.join("; "));
   return config;
 }
+export type Config = ReturnType<typeof loadConfig>;
 
 // main.ts: loadConfig(process.env) in a try; on ConfigError print
 // `refusing to start: ...` to stderr and process.exit(1), before building anything.
@@ -316,6 +300,8 @@ for anything that varies between deploys.
 - **Does the value differ between deploys?** Then it is config: read it from the
   environment and give it no default. If it is the same everywhere, it is a
   constant in code, and making it configurable adds a way to break production.
+  If it is usually the same but tuned per deploy (a pool size, a log level), it
+  is config with a default, as `DB_POOL_SIZE` and `LOG_LEVEL` are in the loader.
 - **Must it change without a restart** (a kill switch, a rate limit tuned during
   an incident)? Then it is not startup config. It belongs in a flag or runtime
   settings store, with its own audit and lifecycle.
@@ -353,14 +339,10 @@ ready usually stalls the rollout with the old version still serving
 
 Checked in this session:
 
-- The twelve-factor config and front pages: every quotation above, and
-  "Written by Adam Wiggins".
-- Both loaders and the Find the bug, run outside the repository: Python under
-  `mypy --strict` (mypy 2.5.0, Python 3.13), TypeScript 5.9.3 `--strict` on Node
-  24. Given the same environments they produce the same `Config` or the same
-  errors, and both exit 1 on an empty environment. The buggy loader, given
-  `DATABASE_URL`, `PUBLIC_BASE_URL` and `SMTP_URL` but no `EMAIL_BACKEND`,
-  returned a `ConsoleMailer`; the fixed one raised `ConfigError`.
+- The twelve-factor config and front pages: every quotation, and the author.
+- Python loader: `mypy --strict` (mypy 2.5.0, 3.13); TypeScript: 5.9.3 `--strict`, Node 24.
+- Both loaders give the same `Config` or the same errors for the same environments.
+- Find the bug, run: no `EMAIL_BACKEND` gave a `ConsoleMailer`; the fix raised `ConfigError`.
 
 Not checked: pydantic-settings and Zod over `process.env`, named as options only;
 whether a rolling update stalls when new instances exit at startup, which depends

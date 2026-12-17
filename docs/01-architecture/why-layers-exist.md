@@ -28,12 +28,11 @@ What the rule buys:
 - **A change of delivery mechanism touches only transport.** Swapping Express
   for Fastify, or adding a queue consumer next to the HTTP handler, does not edit
   a single rule.
-- **Every entry point gets every rule**, because the rule exists in one place
-  and they all call it.
+- **Every entry point gets every rule, including rules added later**, because
+  the rule exists in one place and they all call it. The later rules are the
+  benefit people forget, and the one skipping loses first.
 - **Each layer can be tested with the one below replaced.** That only works if
   the layer below is the *only* thing it talks to.
-- **Rules added later reach every caller.** This is the benefit people forget,
-  and the one skipping loses first.
 
 Each kind of skip breaks something different:
 
@@ -180,7 +179,8 @@ export function authRouter(pool: Pool, sessions: SessionStore): Router {
         "SELECT id, password_hash FROM users WHERE email = $1", [email]);
       const user = rows[0];
       if (!user || !(await verifyPassword(password, user.password_hash))) {
-        return res.status(401).json({ error: "invalid credentials" });
+        res.status(401).json({ error: "invalid credentials" });
+        return;
       }
       const sid = await sessions.create(user.id);
       res.cookie("sid", sid, { httpOnly: true, secure: true, sameSite: "lax" });
@@ -205,11 +205,11 @@ emails lowercased (as in the example above), so a user who types
 `Ana.Silva@corp.com` at login gets "invalid credentials". That one fails loudly,
 in support tickets; the soft-delete one does not.
 
-Nothing fails loudly. Login tests use active users. Account-closure tests check
-that `deleted_at` is set. Each layer is correct on its own. The fault is the
-skip, which may even have been harmless when written, if soft delete came later.
-That is the usual history: a filter gets added in the repository, and nobody can
-find the queries that go around it.
+The soft-delete fault fails silently. Login tests use active users.
+Account-closure tests check that `deleted_at` is set. Each layer is correct on
+its own. The fault is the skip, which may even have been harmless when written,
+if soft delete came later. That is the usual history: a filter gets added in the
+repository, and nobody can find the queries that go around it.
 
 Fix: route login through the layer that owns the rule, and stop handing the pool
 to transport.
@@ -302,10 +302,11 @@ plausible. That is cheaper to do on day one than to retrofit.
   invalidation, so readers see stale data, and skips its audit record
   ([Phase 3 — Audit logging](../03-security/data-protection-and-operations/audit-logging.md)).
 - **Circular imports from reversed dependencies.** A repository that imports a
-  service, while the service imports the repository, fails at import time in
-  Python. In TypeScript the symptom depends on the module system: an `undefined`
-  import, or an error about accessing a binding before initialisation. Either way
-  the error names the module, not the design mistake.
+  service, while the service imports the repository, often fails at import time
+  in Python (a `from module import name` cycle does; plain `import module` may
+  not). In TypeScript the symptom depends on the module system: an `undefined`
+  import, or an error about accessing a binding before initialisation. Either
+  way the error names the module, not the design mistake.
 - **Enforcement cost.** An import linter adds a CI step and an exceptions file
   someone must keep honest. Without one, layering decays one reasonable-looking
   shortcut at a time.

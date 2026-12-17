@@ -66,8 +66,8 @@ better than one huge layer per kind of responsibility.
 
 ## Smallest example
 
-One use case, cancelling an order, through all four layers. A shipped order
-cannot be cancelled.
+One use case, cancelling an order, through all four layers. Only a pending or
+paid order can be cancelled.
 
 ```python
 # repositories/orders.py — data access, nothing else
@@ -105,7 +105,7 @@ class CancelOrder:
         order = await self._orders.get(order_id)
         if order is None:
             raise OrderNotFound(order_id)
-        if order.status in ("shipped", "cancelled"):
+        if order.status not in ("pending", "paid"):
             raise NotCancellable(f"order is {order.status}")
         await self._orders.set_status(order_id, "cancelled")
 
@@ -172,13 +172,15 @@ export function refundsRouter(orders: OrderRepository, refunds: RefundService): 
   router.post("/orders/:id/refund", async (req, res, next) => {
     try {
       const order = await orders.get(req.params.id);
-      if (!order || order.customerId !== req.user.id) return res.status(404).end();
+      if (!order || order.customerId !== req.user.id) { res.status(404).end(); return; }
       if (order.status !== "delivered") {
-        return res.status(409).json({ error: `order is ${order.status}` });
+        res.status(409).json({ error: `order is ${order.status}` });
+        return;
       }
       const ageDays = (Date.now() - order.deliveredAt!.getTime()) / 86_400_000;
       if (ageDays > 30) {
-        return res.status(409).json({ error: "refund window closed" });
+        res.status(409).json({ error: "refund window closed" });
+        return;
       }
       await refunds.refund(order.id, req.user.id);
       res.status(204).end();
@@ -303,9 +305,10 @@ is argued in [Why the layers exist](why-layers-exist.md).
 - **Rules leaking up into handlers.** The most common failure, shown in Find the
   bug. The giveaway is a handler that imports a repository, or that calls
   more than one service in sequence.
-- **Rules leaking down into queries.** `WHERE status IN ('paid', 'packed')` in a
-  repository method is a business rule (what "refundable" means) hidden in SQL,
-  where nobody looks for it. Integrity constraints are the exception: those
+- **Rules leaking down into queries.**
+  `WHERE status = 'delivered' AND delivered_at > now() - interval '30 days'` in
+  a repository method is a business rule (what "refundable" means) hidden in
+  SQL, where nobody looks for it. Integrity constraints are the exception: those
   belong in the database whatever the layers do (see
   [Phase 2 — Keys and constraints](../02-data/relational-fundamentals/keys-and-constraints.md)).
 - **Transport types leaking down.** A service that takes a request object or
@@ -331,16 +334,15 @@ session except where noted:
 - FastAPI: `APIRouter`, the `status_code=` argument on a route decorator, path
   parameters bound by name, and `HTTPException(status_code=..., detail=...)`.
 - Express: `Router()`, `req.params`, `res.status().end()` / `.json()`, and the
-  `next(err)` error hand-off. Whether a rejected promise from an `async` handler
-  reaches the error middleware without the explicit `try/catch` depends on the
-  Express major version (believed: no in 4, yes in 5). That is why the snippets
-  catch explicitly.
+  `next(err)` error hand-off. Express 5 passes a rejected promise from an `async`
+  handler to the error middleware without the explicit `try/catch`; that was
+  checked by running it in [Middleware pipelines](middleware-pipelines.md).
+  Express 4 is believed not to (unchecked), which is why the snippets catch
+  explicitly.
 - `req.user` is not part of Express. It assumes an authentication middleware set
   it, plus a type declaration to make TypeScript accept it.
 - asyncpg: `Pool.fetchrow` and `Pool.execute` with `$1` placeholders. Their
   existence was checked in the asyncpg API reference; return types were not.
-- Standard library: `dataclasses.dataclass(frozen=True)`; stable, listed for
-  completeness.
 - Attribution: that "architecture sinkhole" comes from Mark Richards'
   *Software Architecture Patterns* (O'Reilly). The publisher page could not be
   fetched in this session.

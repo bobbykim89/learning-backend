@@ -223,10 +223,12 @@ class MeteredBlobs:
                            sum(len(data) for data in items.values()))
 ```
 
-The metering is now correct however `BlobStore` implements `put_many`. The price is
-forwarding: `get` has to be written out, and a method added to `Blobs` later must
-be added here too. The type checker enforces that wherever a `MeteredBlobs` is
-used as a `Blobs`.
+The metering is now correct however `BlobStore` implements `put_many`. One edge
+moves: the batch is billed only after `inner.put_many` returns, so a batch that
+fails partway bills nothing for the blobs it did store, where the subclass's
+`put` billed each one as it went. The price is forwarding: `get` has to be
+written out, and a method added to `Blobs` later must be added here too. The
+type checker enforces that wherever a `MeteredBlobs` is used as a `Blobs`.
 
 </details>
 
@@ -347,4 +349,4 @@ interaction, and rewrite it as a wrapper.
 - [Python typing spec — Protocols](https://typing.python.org/en/latest/spec/protocol.html)
 - [Python — typing.Protocol and typing.runtime_checkable](https://docs.python.org/3/library/typing.html#typing.Protocol)
 - [TypeScript Handbook — Type Compatibility](https://www.typescriptlang.org/docs/handbook/type-compatibility.html)
-- Joshua Bloch, *Effective Java* (Addison-Wesley), the item "Favor composition over inheritance"
+- Joshua Bloch, *Effective Java*, 3rd ed. (Addison-Wesley, 2018), Item 18, "Favor composition over inheritance"

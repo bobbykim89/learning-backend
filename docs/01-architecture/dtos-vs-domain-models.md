@@ -226,9 +226,9 @@ export function toAccountResponse(account: Account): AccountResponse {
 ```
 
 Then add one test per response type that asserts its exact set of keys, so a
-leak shows up as a failing test rather than in a client's network tab. A runtime
-schema that strips unknown keys on the way out does the same job; see
-[Validation at the boundary](boundary-validation.md).
+leak shows up as a failing test rather than in a client's network tab. A
+response schema that filters the output does the same job; FastAPI's
+`response_model`, under Tradeoffs below, is one.
 
 </details>
 
@@ -287,9 +287,9 @@ domain model and save one mapping.
   directly or through a spread, publishes every field it has and every field
   added to it later.
 - **Mapping drift.** A field added to the row and the domain model but not to
-  `to_row` is silently never saved; one missing from the response mapper is
-  silently never returned. Round-trip tests (domain to row and back, compared for
-  equality) catch the first kind.
+  the domain-to-row mapper is silently never saved; one missing from the
+  response mapper is silently never returned. Round-trip tests (domain to row
+  and back, compared for equality) catch the first kind.
 - **Lazy loads during serialisation.** An ORM entity handed to the serialiser
   triggers a query per relation it touches. See
   [Phase 2 — The N+1 problem](../02-data/orms-and-access-layers/n-plus-one.md).

@@ -104,7 +104,10 @@ export class CurrentTenant {
 
 @Injectable()   // declared singleton; request-scoped in practice, because of CurrentTenant
 export class ReportService {
-  constructor(private readonly tenant: CurrentTenant, private readonly orders: OrderRepository) {}
+  constructor(
+    private readonly tenant: CurrentTenant,
+    @Inject(ORDER_REPOSITORY) private readonly orders: OrderRepository, // token as in DI in practice
+  ) {}
 }
 
 // The ambient alternative in plain Node: no scope, one store per async call chain.
@@ -316,8 +319,9 @@ Not checked:
   `Session.commit`, `Session(engine)` positional, `sessionmaker(bind=...)`, the
   `sessionmaker[Session]` generic annotation, and the exception raised after a
   failed flush (believed `PendingRollbackError` since 1.4).
-- NestJS: `@Inject(REQUEST)` from `@nestjs/core`, and which request object
-  `REQUEST` holds for non-HTTP transports.
+- NestJS: `@Inject(REQUEST)` from `@nestjs/core`, `@Inject(token)` for an
+  interface-typed parameter, and which request object `REQUEST` holds for
+  non-HTTP transports. The snippet compiles against `@nestjs/common` 12.7.2.
 - Node: `AsyncLocalStorage.run` and `getStore()`, its stability status, and which
   libraries lose the store across callbacks.
 - Python: `ContextVar.set` returning a token for `reset`; whether

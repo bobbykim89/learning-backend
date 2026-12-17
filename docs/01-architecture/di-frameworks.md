@@ -19,7 +19,7 @@ named tools are current examples of points in that space, not recommendations.
 | **How a dependency is named** | A function reference (FastAPI `Depends(get_pool)`). An attribute on a container class (`dependency-injector`'s `Container.orders`). A class, or an explicit token, read from runtime type metadata (NestJS, tsyringe, InversifyJS). |
 | **What can resolve outside the web framework** | FastAPI resolves `Depends` while handling a request. A queue worker or CLI gets nothing from it. Standalone libraries resolve anywhere you call them. NestJS can create an application context without HTTP. |
 | **Where declarations live** | In handler signatures (FastAPI). In one container class (`dependency-injector`). On the classes themselves as decorators, plus a module or registration list (NestJS, tsyringe, InversifyJS). |
-| **When a missing registration surfaces** | At bootstrap, if the container builds the graph at startup. At first resolution, if it builds lazily. For FastAPI, when a request reaches the route that needs it. |
+| **When a missing registration surfaces** | At bootstrap, if the container builds the graph at startup. At first resolution, if it builds lazily. FastAPI keeps no registry: a dependency is missing when a handler lacks its `Depends` or a test lacks its override, and that surfaces at request time. |
 | **What the build must preserve** | TypeScript containers that resolve by constructor type need parameter decorators and emitted type metadata. Python containers read annotations or explicit providers at runtime and need nothing from a build. |
 | **Lifetimes offered** | Singleton, per request, per resolution, plus library-specific variants. The semantics are [Service lifetimes](service-lifetimes.md). |
 | **How tests replace a dependency** | A dict on the app object (FastAPI `dependency_overrides`). Overriding a provider (`dependency-injector`). Building a fresh testing module per test (NestJS). A child container (tsyringe). |
@@ -280,8 +280,6 @@ Not checked:
   test files in sorted order by default, which decides that `test_cancel_api.py`
   runs first.
 - asyncpg: `asyncpg.Pool` as an annotation type and `asyncpg.create_pool(dsn)`.
-- pytest: `@pytest.fixture` with `yield` teardown; stable, listed for
-  completeness.
 - `dependency-injector`: `DeclarativeContainer`, `providers.Factory`,
   `providers.Dependency(instance_of=...)`, `provider.override(providers.Object(...))`,
   and overrides as a context manager.

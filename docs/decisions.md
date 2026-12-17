@@ -34,7 +34,7 @@ Start here when you are facing a decision rather than studying a topic. Each ent
 - **PUT or PATCH for this update, given clients will retry?** — [HTTP semantics](00-mental-models/http-semantics.md), [Idempotency for unsafe methods](05-api-design/api-idempotency.md)
 - **JSON, Protobuf, or something else on the wire?** — [Serialization formats](00-mental-models/serialization-formats.md), [gRPC and Protobuf](05-api-design/grpc-and-protobuf.md), [Event schema design](06-async-and-distributed/event-schema-versioning.md)
 - **Where does input validation happen?** — [Validation at the boundary](01-architecture/boundary-validation.md), [Mass assignment](03-security/application-vulnerabilities/mass-assignment.md), [Keys and constraints](02-data/relational-fundamentals/keys-and-constraints.md)
-- **Which error status and body, and is it retryable?** — [Error taxonomy for APIs](01-architecture/api-error-taxonomy.md), [HTTP semantics](00-mental-models/http-semantics.md), [Error design](01-architecture/error-design.md), [Idempotency for unsafe methods](05-api-design/api-idempotency.md)
+- **What error body, and should the client retry?** — [Error taxonomy for APIs](01-architecture/api-error-taxonomy.md), [HTTP semantics](00-mental-models/http-semantics.md), [Error design](01-architecture/error-design.md), [Idempotency for unsafe methods](05-api-design/api-idempotency.md)
 
 ## Observability
 

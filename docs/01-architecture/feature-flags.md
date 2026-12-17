@@ -107,10 +107,7 @@ def build_checkout(flags: Flags, orders: OrderRepository) -> Checkout:
 ```
 
 One toggle point, and it is not inside `Checkout`. `Checkout` receives a
-`TaxCalculator` and never learns that two exist. Because the choice is made while
-the object graph is built, flipping the flag takes effect at the next restart.
-That suits a release toggle, whose decision rarely changes, and means flipping it
-back is a restart rather than a deploy.
+`TaxCalculator` and never learns that two exist.
 
 A toggle decided per request, in TypeScript. Bulk invites are being rolled out
 user by user, so the decision needs the user. The use case receives the
@@ -157,8 +154,8 @@ compiler shows any use that remains.
 A product page shows recommendations from a separate service.
 `HttpRecommender` returns an empty list on any error or after its 800 ms
 timeout. When the recommendation service is struggling, every product page waits
-the full 800 ms, so `recommendations` is an ops toggle: on-call turns it off in the
-flag dashboard and pages stop calling the service. The flag client fetches values
+the full 800 ms, so on-call turns `recommendations` off in the flag dashboard and
+pages stop calling the service. The flag client fetches values
 before `start` resolves and refreshes them every five seconds.
 
 ```typescript
@@ -213,8 +210,10 @@ The switch does nothing until each instance restarts, and a rolling restart in t
 middle of an incident is slow and adds its own risk. On-call may also conclude
 that recommendations were not the cause, since turning them off changed nothing.
 
-The pattern is right for a release toggle, as in the Python example above, and
-wrong for an ops toggle. Choosing at the composition root is static (the restart
+The pattern is right for a release toggle, as in the Python example above: its
+decision rarely changes, so taking effect at the next restart is acceptable, and
+flipping it back is a restart rather than a deploy. It is wrong for an ops toggle.
+Choosing at the composition root is static (the restart
 versus reload tradeoff of
 [Configuration and the 12-factor app](configuration-and-12-factor.md)), and a
 kill switch has to be dynamic. Fix: keep the single toggle point at the root, and
@@ -334,21 +333,13 @@ adds.
 
 Checked in this session:
 
-- Hodgson's article (revised 9 October 2017): the four categories and the quoted
-  phrases on their longevity and dynamism, the toggle point, router and context
-  terms, the "one common mistake" of coupling decision points and logic,
-  inversion of decision, the Strategy-pattern advice, "inventory which comes with
-  a carrying cost", the testing advice, and the Knight Capital reference.
-- The SEC order against Knight Capital (Release No. 34-70694, 2013), read in
-  full text: the repurposed flag, Power Peg unused since 2003 but "present and
-  callable", one of eight servers missing the new code, roughly 45 minutes. The
-  SEC press release gives the loss as more than $460 million.
-- The Find the bug and its fix compile under TypeScript 5.9.3 `--strict` with
-  stub classes and were run on Node 24: after flipping the flag off, the buggy
-  wiring still called `HttpRecommender`; the fixed wiring returned `[]` and made
-  no call. The Python example passes `mypy --strict` (mypy 2.5.0) with stub
-  classes, a misspelled flag name is a mypy error, and removing `"bulk-invites"`
-  from `FlagName` is a compile error at its remaining use.
+- Hodgson's article (revised 9 October 2017): every term and quotation above.
+- SEC order 34-70694 (Knight Capital, 2013): the facts above; the SEC press
+  release gives the loss as more than $460 million.
+- Find the bug and fix: TypeScript 5.9.3 `--strict`, run on Node 24; flipped off,
+  the bug still called `HttpRecommender` and the fix made no call.
+- Python example: `mypy --strict` (mypy 2.5.0); a misspelled flag name is an error.
+- Removing `"bulk-invites"` from `FlagName` is a compile error at its remaining use.
 
 Not checked:
 

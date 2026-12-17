@@ -313,13 +313,15 @@ Checked in this session:
 - import-linter 2.17: the `private_modules` contract type, with the config
   above, passes the layout shown and fails on `app.billing._invoices ->
   app.orders._repository`.
-- dependency-cruiser 18.9.1: the rule above passes an `index.ts` import and fails
-  on a deep import. It printed a warning and checked nothing under TypeScript 7.0.2,
-  so it needs TypeScript 5.x or 7.1 or later.
+- dependency-cruiser 18.9.1 with TypeScript 5.9.3: the rule above passes an
+  `index.ts` import and fails on a deep import. With TypeScript 7.0.2 it printed a
+  warning and checked nothing.
 - The Fowler and Shopify quotations, and Wedge's treatment of data coupling.
 
 Not checked:
 
+- Which TypeScript versions dependency-cruiser supports; only 5.9.3 and 7.0.2
+  were run.
 - The `private_modules` contract may not exist in older import-linter releases. A
   `forbidden` contract per pair of modules is the older alternative.
 - Whether Wedge, or Shopify's later open-source tool packwerk, is still in use.

@@ -16,7 +16,7 @@ Nygard's 2011 post defined the form with five parts:
   and project local."
 - **Decision.** "our response to these forces."
 - **Status.** "proposed" until agreed, then "accepted". A later record may
-  mark it superseded.
+  mark it "deprecated" or "superseded".
 - **Consequences.** "the resulting context, after applying the decision". That
   means all of it, the costs as well as the gains.
 
@@ -36,8 +36,9 @@ The bullet's emphasis, *tradeoffs, not just choices*, is the part easiest to
 leave out. A record that names only the winner and its benefits tells a reader what
 to do, but not when to stop doing it. The rejected options, the cost accepted,
 and the conditions that would reverse the decision are what make it useful a
-year later. Each topic in this book ends its tradeoffs with the same kind of
-list: the facts about a system that would reverse the recommendation.
+year later. Each topic in this book that bears on a decision ends its tradeoffs
+with the same kind of list: the facts about a system that would reverse the
+recommendation.
 
 Proposing a design and reviewing it *before* the decision is
 [Phase 11 — RFCs and design docs](../11-advanced/rfcs-and-design-docs.md). When
@@ -54,7 +55,7 @@ acceptance or blind reversal."
 The usual alternatives were large architecture documents that went stale after
 the first release, wiki pages that drifted away from the code, and commit
 messages too fine-grained to carry a decision. ThoughtWorks' Technology Radar
-put lightweight ADRs in "Adopt" in 2018, recommending "storing these
+put lightweight ADRs in "Adopt" in November 2017, recommending "storing these
 details in source control, instead of a wiki or website". MADR (Markdown
 Architectural Decision Records, version 4.0.0 in 2024) is a fuller template. It
 adds *Decision Drivers*, *Considered Options*, *Pros and Cons of the Options* and
@@ -185,10 +186,10 @@ Date: 2026-03-02
 Status: Accepted
 
 **Context.** The public API is served by three services: orders, catalog and
-accounts. Each calls accounts on every request to look up the session ID in the
-cookie, and those lookups are 30% of accounts' traffic. When accounts was down
-for 40 minutes in February, all three services answered 401 to every customer. A
-fourth service, returns, launches next quarter.
+accounts. Orders and catalog call accounts on every request to look up the
+session ID in the cookie, and those lookups are 30% of accounts' traffic. When
+accounts was down for 40 minutes in February, every customer request failed, and
+orders and catalog answered 401. A fourth service, returns, launches next quarter.
 
 **Decision.** At login, accounts issues a JWT access token signed with RS256 and
 valid for 8 hours. Each service checks the signature, issuer, audience and expiry
@@ -211,7 +212,8 @@ client.
   accounts outage affects login, signup, and any service instance that starts
   while accounts is down, because it has no keys yet.
 - Accounts' traffic falls by about 30%.
-- Returns, and any later service, needs only the JWKS URL to authenticate
+- Returns, and any later service, needs only the JWKS URL, the issuer
+  (`https://accounts.example.com`) and its own audience value to authenticate
   requests.
 - Tokens are larger than session IDs, adding several hundred bytes to each
   request's headers.
@@ -336,8 +338,9 @@ decision is made.
 Checked in this session:
 
 - The Nygard quotations: sections, numbering, supersession, length and location.
-- The Radar blurb (Adopt, May 2018) and the MADR 4.0.0 section names, including
-  what Confirmation means.
+- The Radar blurb: Trial in Nov 2016 and Mar 2017, Adopt in Nov 2017 and May 2018.
+- MADR 4.0.0 section names, including what Confirmation means.
+- Nygard's Status text: a later ADR may mark one "deprecated" or "superseded".
 - Both log checks were run on the same sample folders: a valid log, a gap, a
   repeated number, a missing status, and "Superseded by" pointing backwards or at
   a missing record. Python 3.13 and Node 24 gave the same results.
@@ -347,8 +350,6 @@ Not checked:
 - Tools such as adr-tools (Nat Pryce), log4brains and the MADR tooling: their
   current file layouts and status conventions. The check above assumes its own
   `Status:` line format, not any tool's.
-- Whether "Deprecated" as a status, distinct from "Superseded", is in Nygard's
-  original post or a later convention.
 - The JWT details in the Find the bug (RS256, issuer and audience checks, a
   JWKS refresh that keeps the last keys on failure, key removal as a global
   logout) are illustrative, and their correctness is Phase 3's. Whether a given

@@ -78,7 +78,8 @@ where each rule lives. Structure the service in layers (transport, service,
 repository) and wire every object by hand in one composition root, with no DI
 container. Write two repository adapters behind one interface, one in memory and
 one on Postgres. The composition root picks which one runs, and no other file
-names either adapter. Load configuration into one typed object at startup. Parse
+names either adapter; the test setup that runs the suite against both counts as
+a composition root too. Load configuration into one typed object at startup. Parse
 every request body and path parameter at the boundary. Return every error,
 including invalid input, a broken rule and an unknown id, as an RFC 9457
 problem-details body. Write the service-layer tests once and run the same suite
@@ -105,9 +106,9 @@ config value missing exits non-zero, with a message naming the value, before the
 server listens on its port. An invalid request body, a cancel of an order that is
 not pending, and an unknown id each return
 `Content-Type: application/problem+json` with `type`, `title`, `status` and
-`detail` members, and the response status equals the body's `status`. Result names every test that
-passed against one adapter and failed against the other at any point during the
-build, with the cause, or says that none did. The ADR is committed in the build's
-repository.
+`detail` members, and the response status equals the body's `status`. Result
+names every test that passed against one adapter and failed against the other at
+any point during the build, with the cause, or says that none did. The ADR is
+committed in the build's repository.
 
 **Result:** _Not built yet._

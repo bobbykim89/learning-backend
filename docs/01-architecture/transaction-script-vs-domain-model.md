@@ -58,9 +58,10 @@ names it to point out the cost, not to say that procedures are wrong.
 
 ## Smallest example
 
-Cancelling an order, three ways. A cancelled order that was paid gets a row in
-`refunds`, which a worker turns into a call to the payment provider (the outbox
-idea; see [Phase 6 — The transactional outbox](../06-async-and-distributed/transactional-outbox.md)).
+Cancelling an order, three ways, plus a counterpoint. A cancelled order that was
+paid gets a row in `refunds`, which a worker turns into a call to the payment
+provider (the outbox idea; see
+[Phase 6 — The transactional outbox](../06-async-and-distributed/transactional-outbox.md)).
 
 As a transaction script:
 

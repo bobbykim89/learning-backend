@@ -65,21 +65,9 @@ constraints of the output, not the input data."
 
 ## Smallest example
 
-The difference first, in plain Python. A validator leaves the caller holding the
-same untyped dict:
-
-```python
-from typing import Any
-
-def is_valid_invite(body: dict[str, Any]) -> bool:
-    return isinstance(body.get("email"), str) and body.get("role") in ("viewer", "editor")
-
-# if is_valid_invite(body): invite_member(body)
-# invite_member still takes dict[str, Any]: untrimmed email, maybe no expiresInDays.
-```
-
-A parser for the same request, with Pydantic v2. The output is an immutable
-object whose type says exactly what was checked:
+A parser for an invite request, with Pydantic v2. Where a validator would hand
+back the same `dict[str, Any]`, the output here is an immutable object whose type
+says exactly what was checked:
 
 ```python
 from typing import Annotated, Literal
@@ -152,11 +140,11 @@ An Express app factors the parse into a reusable middleware, so that each route
 declares its schema in one place.
 
 ```typescript
-// http/validate.ts
+// http/withBody.ts
 import type { RequestHandler } from "express";
 import type { z } from "zod";
 
-export function validateBody(schema: z.ZodType): RequestHandler {
+export function withBody(schema: z.ZodType): RequestHandler {
   return (req, res, next) => {
     const result = schema.safeParse(req.body);
     if (!result.success) {
@@ -169,13 +157,13 @@ export function validateBody(schema: z.ZodType): RequestHandler {
 
 // http/invites.ts
 import { Router } from "express";
-import { validateBody } from "./validate.js";
+import { withBody } from "./withBody.js";
 import { InviteMember } from "../invites/schema.js";
 import type { InviteMemberService } from "../invites/service.js";
 
 export function invitesRouter(inviteMember: InviteMemberService): Router {
   const router = Router();
-  router.post("/invites", validateBody(InviteMember), async (req, res, next) => {
+  router.post("/invites", withBody(InviteMember), async (req, res, next) => {
     try {
       const input: InviteMember = req.body;
       const invite = await inviteMember.run(input);
@@ -212,7 +200,7 @@ tests that post a well-formed, already-normalised body all pass.
 Fix: hand the parsed value on. The smallest change is in the middleware:
 
 ```typescript
-export function validateBody(schema: z.ZodType): RequestHandler {
+export function withBody(schema: z.ZodType): RequestHandler {
   return (req, res, next) => {
     const result = schema.safeParse(req.body);
     if (!result.success) {
@@ -340,25 +328,16 @@ upgrade touches every schema at once.
 
 ## Open questions / to verify
 
-Checked in this session, by running the snippets in a scratch directory outside
-the repository:
+Checked in this session, by running the snippets outside the repository:
 
-- Pydantic 2.14.4 (Python 3.13, `mypy --strict` clean): `BaseModel`,
-  `ConfigDict(extra="forbid", strict=True, frozen=True)`, `StringConstraints`
-  (`strip_whitespace`, `to_lower`, `max_length`, `pattern`), `Field(default=...,
-  ge=..., le=..., alias=...)`, `model_validate_json`, and the `loc`, `type` and
-  `input` keys of `ValidationError.errors()`. The outputs shown are the observed
-  ones. The docs confirm that extra data is ignored by default and that lax mode
-  coerces `'123'` to `123`.
-- Zod 4.6.7, TypeScript 5.9.3 `--strict`: `z.strictObject`, `z.string().trim()
-  .toLowerCase().max().regex()`, `z.enum`, `z.number().int().min().max()
-  .default()`, `z.infer`, `safeParse` with `.data` and `.error.issues`, the
-  stripping default of `z.object`, and the two `z.coerce` results above. Zod 3
-  differs in places; check the installed major.
-- Express 5.3.0 with `@types/express` 5.0.6: the Find the bug and both fixes
-  compile and were run against a stub service. The buggy version passed the raw
-  email through and answered 500 when `expiresInDays` was omitted; both fixes
-  passed `ana@example.com` and `7`. `req.body` is typed `any`.
+- Pydantic 2.14.4 (Python 3.13, `mypy --strict`): every API used above; the
+  outputs shown are observed.
+- Pydantic docs: extra data is ignored by default; lax mode coerces `'123'` to `123`.
+- Zod 4.6.7, TypeScript 5.9.3 `--strict`: every API used above, the stripping
+  default of `z.object`, and the two `z.coerce` results. Zod 3 differs in places.
+- Express 5.3.0, `@types/express` 5.0.6: the bug passed the raw email and gave a
+  500 without `expiresInDays`; both fixes passed `ana@example.com` and `7`.
+- `req.body` is typed `any` in `@types/express` 5.0.6.
 
 Not checked: the exact wording of library error messages, which changes between
 versions, and the LangSec paper's authors and venue beyond King's citation.

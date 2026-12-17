@@ -120,9 +120,8 @@ class RedeemGiftCard:
 
 Each exception carries its data as attributes, so no caller parses a message,
 and the family is grouped by how callers react, not by which module raised it.
-(Two concurrent redemptions can both pass the balance check; `debit` must
-re-check atomically, see
-[Phase 2 — Optimistic vs pessimistic locking](../02-data/transactions-and-concurrency/optimistic-vs-pessimistic-locking.md).)
+(Two concurrent redemptions can both pass the balance check; `debit` must re-check
+atomically: [Phase 2 — Optimistic vs pessimistic locking](../02-data/transactions-and-concurrency/optimistic-vs-pessimistic-locking.md).)
 
 The same use case in TypeScript, with a result type. The failures are now in the
 signature, and a `switch` with a `never` default makes the compiler reject a
@@ -176,10 +175,9 @@ export function messageFor(error: RedeemError): string {
 The two versions behave the same. Either language can use either style: Python
 can return a union and `match` on it, as the payment port in
 [Ports and adapters](ports-and-adapters.md) does. In both, a database outage
-still arrives as an exception from `cards.get`.
-When code translates one failure into another, it keeps the original as the
-cause: `raise X(...) from e` in Python, `new X("...", { cause: err })` in
-TypeScript (ES2022).
+still arrives as an exception from `cards.get`. Code that translates one failure
+into another keeps the original as the cause: `raise X(...) from e` in Python,
+`new X("...", { cause: err })` in TypeScript (ES2022).
 
 ### Find the bug
 
@@ -253,18 +251,10 @@ it is.
 ```
 
 A missing rate now raises `KeyError`, becomes a 500 and alerts. Better still,
-catch the gap before any customer does, by checking at startup that every zone
-has a rate for every level and refusing to start otherwise (the fail-fast idea
-from [Configuration and the 12-factor app](configuration-and-12-factor.md)):
-
-```python
-def check_rates(zones: Mapping[str, str],
-                rates: Mapping[tuple[str, ServiceLevel], int]) -> None:
-    missing = sorted({(zone, level.value) for zone in zones.values()
-                      for level in ServiceLevel if (zone, level) not in rates})
-    if missing:
-        raise RuntimeError(f"shipping rates missing for {missing}")
-```
+catch the gap before any customer does: at startup, check that every zone in
+`zones` has a rate for every `ServiceLevel`, and refuse to start if any pair is
+missing (the fail-fast idea from
+[Configuration and the 12-factor app](configuration-and-12-factor.md)).
 
 If "no express to the Nordic zone" is a product rule rather than a gap, it is a
 third outcome with its own name, so the customer is offered standard instead of
@@ -344,8 +334,8 @@ interpret.
 - **Ignored results.** A result-returning call whose return value is dropped
   fails silently, exactly the C problem exceptions were invented to fix. Neither
   compiler warns about an unused return value by default; a linter rule can.
-- **Hierarchy sprawl.** Classes no caller distinguishes. Add one only when
-  some caller reacts to it differently.
+- **Hierarchy sprawl.** Classes no caller distinguishes. Add one only when some
+  caller reacts to it differently.
 
 Running cost: an exception family is a few small classes per area. A result
 style costs unwrapping code at every layer. Either way, each entry point (HTTP,
@@ -353,26 +343,22 @@ each worker, each CLI) needs one top-level handler that is tested and alerts.
 
 ## Open questions / to verify
 
-Checked in this session, outside the repository: the Python example and the
-Find the bug with its fix pass `mypy --strict` (mypy 2.5.0, Python 3.13) and were
-run. The buggy quote answers "we do not ship to NO" for Nordic express; the fix
-raises `KeyError`, and `check_rates` reports `('nordic', 'express')`. The
-TypeScript example compiles under 5.9.3 `--strict` and runs on Node 24; removing
-one `case` from `messageFor` is a compile error. `new Error(msg, { cause })`
-compiles with an ES2022 target. Python 3.13 sets `__context__` on a raise inside
-`except`, sets `__suppress_context__` with `from None`, and records nothing when
-the raise follows the `except` block; a TypeScript error thrown inside `catch` has
-no `cause` unless one is passed.
+Checked in this session:
+
+- Python example, Find the bug and fix: `mypy --strict` (mypy 2.5.0, 3.13), and run.
+- The bug answers "we do not ship to NO" for Nordic express; the fix raises `KeyError`.
+- TypeScript: `tsc --strict` (5.9.3), Node 24; dropping a `case` from `messageFor` fails.
+- `new Error(msg, { cause })` compiles with an ES2022 target.
+- Python 3.13 chaining (`__context__`, `from None`) behaves as Failure modes says;
+  a TypeScript error thrown inside `catch` has no `cause` unless one is passed.
 
 Not checked: the relative cost of raising versus returning in CPython and V8,
 which is why no performance claim is made; the APIs of neverthrow and returns,
 named as examples only; Duffy's article beyond the quoted lines.
-`GiftCardRepository` is illustrative.
 
-Candidate for `practiced`: take one use case with three or more expected
-failures, write it once with an exception family and once with a result type,
-then add a fourth failure kind and count what each version makes you change and
-what each lets you forget.
+Candidate for `practiced`: write one use case with three expected failures twice,
+as an exception family and as a result type, then add a fourth failure kind and
+count what each version makes you change and what each lets you forget.
 
 ## Sources
 

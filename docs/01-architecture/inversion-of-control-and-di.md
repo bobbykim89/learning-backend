@@ -19,8 +19,9 @@ inverts control somewhere, so the term on its own says little.
 **Dependency Injection (DI)** is one specific inversion: an object does not
 construct or look up its collaborators. It is *given* them. The code that used
 to decide "which mailer, configured how" moves out of the class and into
-whoever builds it. Fowler coined the name in 2004 because "IoC container" was
-too vague a description of what the containers of the time did.
+whoever builds it. In 2004 Fowler, with the PicoContainer developers, settled on
+the name because "IoC container" was too vague a description of what the
+containers of the time did.
 
 Fowler distinguished three forms, and dynamic languages add a fourth that is
 used more than the others:
@@ -288,9 +289,10 @@ framework constructs the object and offers nothing better.
 - **Locator creep.** A container or `deps` object passed into every constructor
   is a Service Locator under another name. The signatures stop saying what each
   class uses.
-- **Interface per class.** A `UserRepositoryInterface` with exactly one
-  implementation and no fake doubles the files and adds nothing. Structural
-  typing usually makes the interface unnecessary.
+- **Interface per class.** An interface with one implementation and no fake adds
+  a file and nothing else; when a fake arrives, the consumer declares the one it
+  needs (see [SOLID](solid-pragmatically.md) and
+  [Composition](composition-and-protocols.md)).
 - **Mock-coupled tests.** Injection makes mocks easy, and tests that assert call
   sequences on mocks break on every refactor. Fakes with real behaviour usually
   age better; see
@@ -317,8 +319,6 @@ captured by a singleton, belong to [Service lifetimes](service-lifetimes.md).
   native ES modules is believed to differ from CommonJS; not checked.
 - `typing.Callable` versus `collections.abc.Callable` for annotations: which one
   current typing guidance prefers.
-- `datetime.now(timezone.utc)` and `os.environ[...]` (raising `KeyError` when
-  unset) are standard library and stable; listed for completeness.
 - `locator.get<T>(key)` is an illustrative API, not a specific library.
 
 Candidate for `practiced`: take a module that tests currently `patch`, convert

@@ -139,7 +139,7 @@ export function paymentsRouter(orders: OrderRepository, payForOrder: PayForOrder
   router.post("/orders/:id/pay", async (req, res, next) => {
     try {
       const order = await orders.getForCustomer(req.params.id, req.user.id);
-      if (!order) return res.status(404).end();
+      if (!order) { res.status(404).end(); return; }
       const result = await payForOrder.run(order);
       res.json(result.kind === "charged" ? { status: "paid" } : { status: "payment_failed" });
     } catch (err) {
@@ -320,7 +320,6 @@ Not checked:
   `@runtime_checkable`); `match` with class patterns on dataclasses, which rely on
   generated `__match_args__` (3.10 or later); the `Charged | Declined` alias at
   runtime (3.10 or later).
-- Python: `asyncio.sleep`; stable, listed for completeness.
 - Express: `Router()`, `req.params`, `res.status().end()`, `res.json()`,
   `next(err)`, and
   `req.user`, which is set by authentication middleware, not by Express.

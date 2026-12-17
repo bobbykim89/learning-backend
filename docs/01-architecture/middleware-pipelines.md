@@ -42,10 +42,12 @@ Frameworks build the list in one of two shapes:
   executed first." Error middleware goes last, after the routes.
 - **FastAPI.** Middleware declared with `@app.middleware("http")` wraps what was
   declared before it, so the one declared *last* runs *first*.
-- **Starlette.** Its built-in error middleware is always outermost. The exception
-  handlers sit *inside* user middleware, just before routing. An `HTTPException`,
-  or any exception with a registered handler, has already become a response by
-  the time user middleware sees it. Only unhandled exceptions propagate out of
+- **Starlette.** Its built-in error middleware is always outermost. The
+  exception handlers sit *inside* user middleware, just before routing. An
+  `HTTPException`, or any exception with a registered handler, has already
+  become a response by the time user middleware sees it, except a handler
+  registered for `500` or `Exception`: Starlette attaches that one to the
+  outermost error middleware. Unhandled exceptions, and those, propagate out of
   `call_next`.
 - **NestJS.** It layers several kinds of pipeline: middleware, then guards,
   interceptors, pipes, the handler, interceptors again on the way out, and
@@ -297,10 +299,10 @@ authorization, parsing a specific body (see
 - **Work after `next()` in Express.** The Find the bug. Timing, metrics and
   slot release all need response events there.
 - **An outer middleware that never sees the exception.** In Starlette, an
-  exception with a registered handler becomes a response inside the user
-  middleware. A middleware that commits a transaction unless `call_next` raises
-  therefore commits the writes of a request that ended in a handled 404 or
-  409.
+  exception with a registered handler (other than one for `500` or `Exception`)
+  becomes a response inside the user middleware. A middleware that commits a
+  transaction unless `call_next` raises therefore commits the writes of a
+  request that ended in a handled 404 or 409.
 - **Error middleware in the wrong place.** An Express error handler registered
   before the routes never sees their errors. One that ignores
   `res.headersSent` cannot help a response already being streamed; the Express
@@ -328,8 +330,11 @@ Checked in this session:
   load and with client aborts on Node 24.
 - FastAPI 0.168.1 with Starlette 1.10.0: the last `@app.middleware` declared
   runs first. `HTTPException` reaches user middleware as a 404 response. An
-  unhandled exception propagates out of `call_next`. The Smallest example
-  behaves the same as the Express one for `/healthz`, 401, 422 and 500.
+  unhandled exception propagates out of `call_next`, and so does one whose
+  handler is registered for `Exception` (source:
+  `Starlette.build_middleware_stack` routes `500`/`Exception` handlers to
+  `ServerErrorMiddleware`). The Smallest example behaves the same as the Express
+  one for `/healthz`, 401, 422 and 500.
 - Starlette docs: stack order and the `BaseHTTPMiddleware` context-variable
   limitation. NestJS docs: the request lifecycle order.
 - PEP 333: date and quotations.

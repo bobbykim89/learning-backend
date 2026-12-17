@@ -18,8 +18,8 @@ modelling business concepts in code. Four of them do most of the work:
   with the same attributes are interchangeable. Fowler: "value objects should be
   immutable", because a shared mutable value changes under everyone who holds it.
   A value object validates itself on construction, so an invalid one cannot exist,
-  and it carries the operations that belong to it (`Money.plus` refuses to add
-  euros to dollars).
+  and it carries the operations that belong to it: adding `Money` (`+` in the
+  Python below, `plus` in the TypeScript) refuses to add euros to dollars.
 - **Aggregate.** "A cluster of domain objects that can be treated as a single
   unit" (Fowler, summarising Evans), with one entity as its **root**. An order
   with its lines is one aggregate, with the order as root. "Any references from
@@ -63,6 +63,7 @@ An order aggregate in Python. `Money` and `OrderLine` are value objects, and
 `Order` is the root:
 
 ```python
+import re
 from dataclasses import dataclass
 
 @dataclass(frozen=True)
@@ -71,7 +72,9 @@ class Money:
     currency: str
 
     def __post_init__(self) -> None:
-        if len(self.currency) != 3 or not self.currency.isupper():
+        if not isinstance(self.cents, int):
+            raise TypeError(f"not whole cents: {self.cents!r}")
+        if not re.fullmatch(r"[A-Z]{3}", self.currency):
             raise ValueError(f"not an ISO 4217 code: {self.currency!r}")
 
     def __add__(self, other: "Money") -> "Money":
@@ -119,11 +122,10 @@ class Order:
                    Money(0, self._currency))
 ```
 
-`@dataclass(frozen=True)` gives value semantics for free: `Money(500, "EUR") ==
-Money(500, "EUR")` is true, the two hash equally, and assigning to a field raises
-`FrozenInstanceError`. TypeScript has no such default. Objects compare by
-reference, so a value object needs its own `equals`, and `readonly` is checked
-only at compile time:
+`@dataclass(frozen=True)` gives value semantics: `Money(500, "EUR") == Money(500,
+"EUR")` is true, the two hash equally, and assigning a field raises
+`FrozenInstanceError`. TypeScript objects compare by reference, so a value object
+needs its own `equals`, and `readonly` is checked only at compile time:
 
 ```typescript
 export class Money {
@@ -135,9 +137,7 @@ export class Money {
     return new Money(cents, currency);
   }
 
-  static zero(currency: string): Money {
-    return Money.of(0, currency);
-  }
+  static zero(currency: string): Money { return Money.of(0, currency); }
 
   plus(other: Money): Money {
     if (other.currency !== this.currency) throw new CurrencyMismatch(this.currency, other.currency);
@@ -339,34 +339,26 @@ no such rules.
   [Phase 2 — Optimistic vs pessimistic concurrency control](../02-data/transactions-and-concurrency/optimistic-vs-pessimistic-locking.md).
 
 Running cost: small immutable objects are cheap to allocate. The real cost is
-mapping code to and from the database, and design time spent on aggregate
-boundaries.
+database mapping code, and design time spent on aggregate boundaries.
 
 ## Open questions / to verify
 
 Checked in this session:
 
 - Fowler's bliki entries on aggregates and value objects (the quotations above).
-- The Python example type-checks under `mypy --strict` (mypy 2.5.0) and runs on
-  Python 3.13: `Money` equality and hashing, `sum` with a `Money` start value,
-  `FrozenInstanceError` on assignment, `OrderNotEditable` after `place()`.
-- The TypeScript snippets compile under `tsc --strict` (TypeScript 5.9.3) and run
-  on Node 24: `===` false and `equals` true for two equal amounts; the Find the
-  bug's use case changes the total of a placed order; `readonly T[]` rejects
-  `push` at compile time while a `readonly` field of type `T[]` does not.
+- Python: `mypy --strict` (mypy 2.5.0) and run on 3.13; both `Money` versions
+  reject `"U1D"`, and Python rejects `7.5` cents.
+- TypeScript: `tsc --strict` (5.9.3) and run on Node 24, including the Find the
+  bug changing a placed order's total, and `readonly T[]` rejecting `push`.
 
 Not checked:
 
-- Vernon's aggregate rules as he worded them in "Effective Aggregate Design" (the
-  essays' PDFs were not read). The summary above (small aggregates, references by
-  ID) is from memory.
+- Vernon's own wording in "Effective Aggregate Design" (PDFs not read). The
+  summary above (small aggregates, references by ID) is from memory.
 - The part and chapter titles of Evans' book as cited in Sources.
-- `OrderRepository.getForCustomer` and `save` with a version check are
-  illustrative, not a specific library.
 
 Candidate for `practiced`: model one aggregate from a real system, list its
-invariants, and write a test per invariant that tries to break it from outside the
-root.
+invariants, and write a test per invariant that tries to break it from outside.
 
 ## Sources
 

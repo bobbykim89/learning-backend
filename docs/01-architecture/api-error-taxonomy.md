@@ -20,11 +20,9 @@ service meshes, dashboards. Each needs two answers, given truthfully:
 
 Clients that branch on *which* failure it was also need **a stable identifier
 for the problem type**, so that code does not parse English messages. RFC 9457,
-*Problem Details for HTTP APIs*, standardises a body that carries one.
-
-What each code means in HTTP is
-[Phase 0 — HTTP semantics in depth](../00-mental-models/http-semantics.md). This
-table is about what a client can do next:
+*Problem Details for HTTP APIs*, standardises a body that carries one. What each
+code means in HTTP is [Phase 0 — HTTP semantics in depth](../00-mental-models/http-semantics.md);
+this table is about what a client can do next:
 
 | Failure | Status | Fault | What the client can do |
 |---|---|---|---|
@@ -38,26 +36,24 @@ table is about what a client can do next:
 | Bug in this service | 500 | server | Retry at most a few times, if idempotent; it may fail the same way |
 | Outcome unknown (timeout mid-write) | 500, 504, or no response | server | Retry only with an idempotency key |
 
-The last row is the dangerous one. A write that timed out may or may not have
-happened, and only an idempotency key makes a retry safe; see
-[Phase 5 — Idempotency for unsafe methods](../05-api-design/api-idempotency.md).
-How long to wait, with what jitter and how many times, is
+The last row is the dangerous one: a write that timed out may or may not have
+happened, and only an idempotency key makes a retry safe
+([Phase 5 — Idempotency for unsafe methods](../05-api-design/api-idempotency.md)).
+Wait times, jitter and attempt limits are
 [Phase 6 — Retries](../06-async-and-distributed/retries-and-backoff.md).
 
 **The problem-details body.** RFC 9457 defines a JSON object served as
 `application/problem+json`, with five members, all optional:
 
-- `type`: "a JSON string containing a URI reference" identifying the problem
-  type, and the member consumers "MUST use ... as the problem type's primary
-  identifier". It defaults to `"about:blank"`: no "additional semantics beyond
-  that of the HTTP status code". The URI need not resolve.
-- `title`: "a short, human-readable summary of the problem type". It "SHOULD NOT
-  change from occurrence to occurrence of the problem, except for localization".
-- `status`: the HTTP status code, "only advisory". The server "MUST use the same
-  status code in the actual HTTP response".
-- `detail`: "a human-readable explanation specific to this occurrence of the
-  problem". It "ought to focus on helping the client correct the problem, rather
-  than giving debugging information".
+- `type`: a URI reference that consumers "MUST use ... as the problem type's
+  primary identifier". The default, `"about:blank"`, adds no "additional
+  semantics beyond that of the HTTP status code". The URI need not resolve.
+- `title`: a short summary of the type that "SHOULD NOT change from occurrence to
+  occurrence of the problem, except for localization".
+- `status`: "only advisory"; the server "MUST use the same status code in the
+  actual HTTP response".
+- `detail`: about this occurrence; it "ought to focus on helping the client
+  correct the problem, rather than giving debugging information".
 - `instance`: "a URI reference that identifies the specific occurrence of the problem".
 
 Anything else is an **extension member**. Clients "MUST ignore any such
@@ -73,9 +69,9 @@ request, which produces the validation errors, is
 
 ## Why it exists (what came before)
 
-Before RFC 7807 (2016), every API invented its own error envelope
-(`{"error": "..."}`, `{"errors": [{"code": 1234}]}`), so clients wrote a parser
-per provider and generic tooling could read only the status code.
+Before RFC 7807 (2016), every API invented its own envelope (`{"error": "..."}`,
+`{"errors": [{"code": 1234}]}`), so clients wrote a parser per provider and
+generic tooling could read only the status code.
 
 The status code alone is too coarse to act on. "422" does not say whether the
 card is unknown or the balance too low, which a checkout page must tell apart, so
@@ -121,12 +117,11 @@ def to_problem(exc: Exception) -> dict[str, object]:
     return problem
 ```
 
-The handler sends `problem["status"]` as the status with `Content-Type:
-application/problem+json`, and for a 500 logs the exception with the `instance`
-value, so a user's error reference matches one log line while the response
-reveals nothing. Looking types up along `__mro__` maps subclasses without their
-own entries. The domain exceptions' messages are written for clients, which is
-what makes `str(exc)` acceptable as `detail` here and nowhere else.
+The handler sends `problem["status"]` with `Content-Type: application/problem+json`,
+and for a 500 logs the exception with the `instance` value, so a user's error
+reference matches one log line while the response reveals nothing. The `__mro__`
+lookup maps subclasses without their own entries. The domain exceptions' messages
+are written for clients, which makes `str(exc)` acceptable as `detail` here only.
 
 The client side in TypeScript: deciding what to do next from the status alone,
 which is all a generic client can rely on. Code that knows this API also
@@ -159,27 +154,26 @@ export function nextStep(res: Response, attempt: number, idempotent: boolean): N
 }
 
 function retryAfterMs(res: Response): number | undefined {
-  const value = res.headers.get("retry-after");
-  if (value === null) return undefined;
-  if (/^\d+$/.test(value)) return Number(value) * 1000;
-  const at = Date.parse(value);
-  return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
+  const v = res.headers.get("retry-after") ?? "";
+  const ms = /^\d+$/.test(v) ? Number(v) * 1000 : Date.parse(v) - Date.now();
+  return Number.isNaN(ms) ? undefined : Math.max(0, ms);
 }
 ```
 
-`Retry-After` is either a number of seconds or an HTTP date (RFC 9110), so both
-are handled. `idempotent` is true for idempotent methods and for writes that
-carry an idempotency key. A 429 or 503 usually means nothing was done, but HTTP
-does not guarantee it, so a non-idempotent request gets "outcome unknown" there
-too. The caller caps the number of attempts.
+`Retry-After` is seconds or an HTTP date (RFC 9110); both are handled, and a
+missing or unparseable header gives `undefined`. `idempotent` is true for
+idempotent methods and for writes that carry an idempotency key. A 429 or 503
+usually means nothing was done, but HTTP does not guarantee it, so a
+non-idempotent request gets "outcome unknown" there too. The caller caps attempts.
 
 ### Find the bug
 
 An Express service's error handler, which every route's `next(err)` reaches.
-Route handlers throw `HttpError` for request-level failures, for example
-`throw new HttpError(400, "malformed cursor")`. Malformed JSON never reaches this
-handler; the body parser's errors are handled by a middleware mounted earlier.
-`Problem` is the type above.
+Routes throw `HttpError` for request-level failures, such as
+`throw new HttpError(400, "malformed cursor")`. Malformed JSON is handled by an
+earlier middleware. `Problem` is the type above. Domain failures are thrown
+classes here; with the `RedeemError` union of [Error design](error-design.md),
+`toProblem` switches on `kind`.
 
 ```typescript
 // lib/httpError.ts
@@ -192,7 +186,7 @@ export class HttpError extends Error {
 // lib/fetchJson.ts: shared by the outbound clients (tax, fraud, shipping)
 import { HttpError } from "./httpError.js";
 
-export async function fetchJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+export async function fetchJson<T>(url: string, init: Omit<RequestInit, "signal"> = {}): Promise<T> {
   const res = await fetch(url, { ...init, signal: AbortSignal.timeout(3_000) });
   if (!res.ok) throw new HttpError(res.status, `${init.method ?? "GET"} ${url} returned ${res.status}`);
   return (await res.json()) as T;
@@ -259,7 +253,7 @@ export class UpstreamError extends Error {
   }
 }
 
-export async function fetchJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+export async function fetchJson<T>(url: string, init: Omit<RequestInit, "signal"> = {}): Promise<T> {
   const res = await fetch(url, { ...init, signal: AbortSignal.timeout(3_000) });
   if (!res.ok) throw new UpstreamError(res.status, `${init.method ?? "GET"} ${url} returned ${res.status}`);
   return (await res.json()) as T;
@@ -272,11 +266,11 @@ export async function fetchJson<T>(url: string, init: RequestInit = {}): Promise
 ```
 
 `HttpError` stays, for the transport only. Upstream failures now answer 502, are
-logged with the upstream status in the message, and count against the error
-budget. A timeout from `AbortSignal.timeout` already falls through to a logged
-500; wrapping it the same way would make it a 504. Better still, each outbound
-client translates `UpstreamError` into its own port's failure, so the core never
-sees an HTTP status at all; see [Ports and adapters](ports-and-adapters.md).
+logged with the upstream status, and count against the error budget. A timeout
+from `AbortSignal.timeout` already falls through to a logged 500; wrapping it the
+same way would make it a 504. Better still, each outbound client translates
+`UpstreamError` into its own port's failure, so the core never sees an HTTP status
+([Ports and adapters](ports-and-adapters.md)).
 
 </details>
 
@@ -296,8 +290,8 @@ that generic tooling, other teams and third parties already understand, a
 registry of common types, and a defined way to add fields. The case for an
 established in-house envelope: every existing client already parses it, and
 switching is a breaking change for all of them for little gain. The RFC concedes
-this in its Section 4. New APIs have little reason not to use problem details; old ones need
-a versioning plan to move
+this in its Section 4. New APIs have little reason not to use problem details;
+old ones need a versioning plan to move
 ([Phase 5 — Versioning strategies](../05-api-design/api-versioning.md)).
 
 **Which 4xx for a business-rule rejection.** 422, 409 and 403 all have defenders,
@@ -336,45 +330,37 @@ deliberately, in one mapping at the edge; use problem details for new APIs; mint
   surfaces as this API's own, blaming the client for a server fault.
 - **Clients parsing `detail`.** Once a client matches on message text, the text is
   a contract. Give it a `type`, and keep `detail` for humans.
-- **Body and status disagree.** Consumers cannot tell which is right; the RFC
-  notes a mismatch may mean an intermediary changed the status. Set both from
-  one value.
-- **Leaky details.** Messages from unknown errors, ORM errors with table names,
-  or different messages for "no such user" and "wrong password" that let callers
-  enumerate accounts. The RFC asks generators to avoid "making implementation
-  details such as a stack dump available through the HTTP interface".
+- **Body and status disagree.** Consumers cannot tell which is right (an
+  intermediary may have changed the status, the RFC notes). Set both from one value.
+- **Leaky details.** Unknown errors' messages, ORM errors naming tables, or
+  distinct "no such user" and "wrong password" messages that enumerate accounts.
+  The RFC warns against exposing "implementation details such as a stack dump".
 - **Retry storms.** A 503 without `Retry-After`, sent to clients that retry at
   once, multiplies load on a failing service; see
   [Phase 6 — Retries](../06-async-and-distributed/retries-and-backoff.md).
 
-Running cost: one mapping table that every new domain failure is added to, and
-documentation for each `type`, treated as a versioned contract. `instance`
-identifiers help only if they are logged and searchable.
+Running cost: one mapping table that every new domain failure joins, and a
+documented, versioned contract per `type`. `instance` values help only if logged.
 
 ## Open questions / to verify
 
 Checked in this session:
 
-- RFC 9457, read at rfc-editor.org: the member names, every quoted requirement,
-  `about:blank`, the media type, the date and the obsoleting of RFC 7807, the
-  out-of-credit example's 403, and the validation example's `errors` / `pointer`.
-  RFC 9110 §10.2.3 for the two `Retry-After` forms.
-- The Python mapping passes `mypy --strict` (mypy 2.5.0, Python 3.13) and was run;
-  an unmapped `KeyError` produced the bare 500 body.
-- The TypeScript client and the Find the bug, before and after the fix, compile
-  under TypeScript 5.9.3 `--strict` with `@types/express` 5.0.6, and were run on
-  Node 24 with Express 5.3.0 against a fake upstream answering 401: 401 and no
-  log line before the fix, 502 and one log line after. `res.json` kept the
-  `application/problem+json` type (Express appended `; charset=utf-8`).
+- RFC 9457 (rfc-editor.org): members, quoted requirements, examples, RFC 7807 obsoleted.
+- RFC 9110 §10.2.3: the two `Retry-After` forms.
+- Python mapping: `mypy --strict` (mypy 2.5.0, Python 3.13), and run.
+- TypeScript: compiles with TypeScript 5.9.3 `--strict`, `@types/express` 5.0.6.
+- Find the bug, run on Node 24 / Express 5.3.0 against an upstream 401: 401 before
+  the fix, 502 and a log line after; `res.json` kept `application/problem+json`.
+- `fetchJson` takes `Omit<RequestInit, "signal">`, so a caller cannot pass a
+  signal that the timeout would silently replace.
 
-Not checked: which status codes common HTTP clients and service meshes retry by
-default, and whether they honour `Retry-After`; the current IANA problem-types
-registry. `logger.error(obj, msg)` assumes a pino-style logger, and the
-`giftcards/errors` module and outbound clients are illustrative.
+Not checked: which statuses common HTTP clients and meshes retry by default, and
+whether they honour `Retry-After`; the current IANA problem-types registry.
+`logger.error(obj, msg)` assumes a pino-style logger.
 
-Candidate for `practiced`: put a fake dependency behind a real service, make it
-answer 401, 404, 429 and time out in turn, and record what status, body and log
-line this API produces for each.
+Candidate for `practiced`: make a fake dependency answer 401, 404, 429 and time
+out in turn, and record the status, body and log line this API produces for each.
 
 ## Sources
 

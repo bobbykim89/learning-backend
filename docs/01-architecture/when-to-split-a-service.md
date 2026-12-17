@@ -139,8 +139,11 @@ crash, and now they are a status-code contract the two teams keep in step. The
 two timeouts are not identical either. httpx applies `0.5` separately to
 connecting, to acquiring a pooled connection, and to each chunk read or written,
 while the abort signal bounds the whole call. How to classify those failures is
-[Error taxonomy for APIs](api-error-taxonomy.md). Retries, and how they multiply
-load, are
+[Error taxonomy for APIs](api-error-taxonomy.md). Neither client parses the
+body, either: `unit_cents` is trusted as sent, though a response from another
+service is untrusted input, to be parsed like any other
+([Validation at the boundary](boundary-validation.md)). Retries, and how they
+multiply load, are
 [Phase 6 — Retries, backoff and jitter](../06-async-and-distributed/retries-and-backoff.md).
 
 ### Find the bug
