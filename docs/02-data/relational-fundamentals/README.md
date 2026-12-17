@@ -37,3 +37,13 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > `upserts-and-bulk-operations.md` covers `ON CONFLICT` mechanics; `idempotency-keys.md` covers the
 > request-deduplication design built on them. See [Idempotency keys and exactly-once request
 > handling](../modeling-patterns/idempotency-keys.md).
+
+## Section build
+
+**Build:** A schema and a few queries for a small content service: articles, authors, tags, and revisions of an article's body. Keep the code outside this repository. The schema must reject invalid data on its own, whatever the application does, so decide which rules the database holds and which it leaves to the application. The service needs three things: one report that is naturally a window function or a CTE (for example, each author's latest revision), one idempotent write, and one bulk load of 1,000,000 rows. Choose the types for every column on purpose, and be ready to say why.
+
+**Exercises:** [Relational modeling](relational-modeling.md), [Keys and constraints](keys-and-constraints.md), [Data types that matter](data-types.md), [SQL beyond CRUD](sql-beyond-crud.md), [Upserts and bulk operations](upserts-and-bulk-operations.md), [What a relational database does for you](what-a-database-does.md).
+
+**Done when:** A script of deliberately invalid writes fails every one of them, and each error names its constraint. The report runs as a single query. Loading the same 1,000,000 rows row by row, in batches, and with `COPY` gives three recorded timings, with the setup written next to them.
+
+**Result:** _Not built yet._

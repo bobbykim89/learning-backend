@@ -21,3 +21,13 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > `finding-slow-queries.md` covers finding the slow query from the database's side; `profiling.md` covers
 > profiling the application process. See [Phase 4 — Measuring first:
 > profiling](../../04-caching-and-performance/profiling.md).
+
+## Section build
+
+**Build:** Load a table of at least 1,000,000 rows with a realistic skew: a few values that most rows share and a long tail of rare ones. Keep the code outside this repository. Write three queries that are slow on it, then make each one fast. Put the application behind a connection pool of your own choosing and settings, and put it under concurrent load.
+
+**Exercises:** [B-tree indexes](btree-indexes.md), [Composite and partial indexes](composite-and-partial-indexes.md), [Reading `EXPLAIN ANALYZE`](explain-analyze.md), [Query planner statistics](query-planner-statistics.md), [Finding slow queries](finding-slow-queries.md), [Connection pooling](connection-pooling.md).
+
+**Done when:** `EXPLAIN (ANALYZE, BUFFERS)` before and after is recorded for each of the three queries. At least one planner misestimate is reproduced and then corrected. Pool exhaustion is caused on purpose under your own load and pool settings, and the symptom is recorded as your client saw it, with the numbers that produced it.
+
+**Result:** _Not built yet._
