@@ -169,7 +169,9 @@ update in PostgreSQL writes a new version of the row, which can land elsewhere i
 the table, so the order on disk no longer followed `id` (see [MVCC in Postgres](../transactions-and-concurrency/mvcc-and-vacuum.md)).
 The plan also varied by page: early pages used a sequential scan, and the last
 few, with `$1` near the top of the range, used an index scan on the primary key.
-A table that has only ever been inserted into hides the bug.
+A table that has only ever been inserted into usually hides the bug, though not
+always: synchronized and parallel sequential scans can also return rows out of
+order.
 
 Fix: ask for the order the loop depends on.
 
@@ -226,24 +228,26 @@ data in the application.
 
 ### What would change the answer
 
-- **Will the data be queried in ways nobody has listed yet** (new reports, new
-  API filters, joins across entities)? Then a relational database: a new question
-  over normalized tables is a new query. A store shaped around today's access
-  patterns needs a remodel or a second copy.
+- **Is the database measured as the bottleneck** (the primary's CPU saturated by
+  queries, not waiting on locks or I/O)? Then move computation and heavy set work
+  out of it: precompute, cache, or compute in the application tier. Transactions
+  and constraints stay.
 - **Must several rows change together or not at all** (an article and its
   revision, an order and its stock), **or must rules hold across rows** (unique
-  slugs)? Then you need multi-row transactions and constraints. A store without
-  them leaves the application to reimplement both, usually incompletely.
-- **Is every access one key in, one value out, at a write rate beyond what one
-  primary can take?** Then the planner, joins and constraints are cost you are not
-  using, and a key-value or wide-column store may fit; see
-  [Key-value, wide-column, time-series, graph databases](../beyond-relational/datastore-families.md).
+  slugs)? Then hand those to the database's transactions and constraints.
+  Reimplemented in application code, both are harder and usually incomplete.
+- **Does the rule change with business policy, weekly rather than yearly** (a
+  discount rule, a plan's limits)? Then keep it in application code, where a
+  change is a deploy and a test, not a migration.
 - **Do several programs write the same data** (services, scripts, admin tools,
   migrations)? Then central enforcement is worth more, and rules belong in the
   database rather than in any one program.
-- **Is the workload large scans and aggregates over history** rather than many
-  small transactions? Then a transactional row store is the wrong shape for that
-  part; see [Phase 11 — OLTP vs OLAP](../../11-advanced/oltp-vs-olap.md).
+- **Is the team's SQL weak and the logic heavy** (multi-step pricing, scoring)?
+  Then keep that computation in the application, where it is tested with the
+  team's usual tools. Transactions and constraints still stay in the database.
+
+Whether the data belongs in a relational database at all is a separate decision:
+[When a relational DB is the wrong tool](../beyond-relational/when-not-relational.md).
 
 ## Failure modes & operational cost
 
@@ -289,6 +293,9 @@ Not checked:
   memory.
 - The history (IMS, CODASYL, System R, Ingres, Gray, Haerder and Reuter 1983) is
   from memory.
+- That synchronized sequential scans (`synchronize_seqscans`, on large tables) and
+  parallel sequential scans can return an insert-only table out of `id` order was
+  not reproduced here.
 
 Candidate for `practiced`: take one invariant in a real service that is enforced
 only in application code, write it as a constraint, and record what existing

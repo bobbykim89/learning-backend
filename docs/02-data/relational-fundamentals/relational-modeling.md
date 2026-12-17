@@ -26,9 +26,10 @@ table by its dependencies:
 
 William Kent's 1983 summary covers 2NF and 3NF in one line: every non-key field
 must provide "a fact about the key, the whole key, and nothing but the key".
-Boyce–Codd normal form (BCNF) and the higher forms tighten the rules for tables
-with several overlapping candidate keys. Most schemas that reach 3NF are already
-there or close.
+Boyce–Codd normal form (BCNF) tightens 3NF for tables with overlapping candidate
+keys. Fourth and fifth normal forms deal with independent multi-valued facts kept
+in one table: an all-key table of (employee, skill, language) is already in BCNF,
+yet repeats every skill for every language.
 
 A table that breaks these rules invites **update, insert and delete anomalies**:
 a fact changed in some of its copies, a fact that cannot be recorded until an
