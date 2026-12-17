@@ -214,9 +214,12 @@ middle of an incident is slow and adds its own risk. On-call may also conclude
 that recommendations were not the cause, since turning them off changed nothing.
 
 The pattern is right for a release toggle, as in the Python example above, and
-wrong for an ops toggle. Choosing at the composition root is static; a kill switch
-has to be dynamic. Fix: keep the single toggle point at the root, and move the
-*evaluation* to call time with a small strategy that asks the flag on every call.
+wrong for an ops toggle. Choosing at the composition root is static (the restart
+versus reload tradeoff of
+[Configuration and the 12-factor app](configuration-and-12-factor.md)), and a
+kill switch has to be dynamic. Fix: keep the single toggle point at the root, and
+move the *evaluation* to call time with a small strategy that asks the flag on
+every call.
 
 ```typescript
 // products/productPage.ts

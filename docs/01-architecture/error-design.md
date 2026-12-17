@@ -218,8 +218,8 @@ class QuoteShipping:
         try:
             zone = self._zones[country]
             per_parcel = self._rates[(zone, level)]
-        except KeyError:
-            raise UnsupportedDestination(country)
+        except KeyError as e:
+            raise UnsupportedDestination(country) from e
         return per_parcel * parcels
 ```
 
@@ -336,8 +336,11 @@ interpret.
   turns an error into wrong data that surfaces later, far from the cause.
 - **Log and rethrow.** Each layer that logs before re-raising produces another
   copy of the same failure in the logs. Log once, where it is handled.
-- **Lost causes.** Translating without `from e` or `{ cause }` discards the
-  original stack trace, which is the part needed to diagnose it.
+- **Lost causes.** In TypeScript, an error thrown while handling another keeps
+  no link to it unless it is passed as `{ cause }`. Python chains implicitly: a
+  `raise` inside an `except` block records the original as `__context__`, and
+  `from e` marks it as the deliberate cause. `from None` hides it from the
+  traceback, and it is lost only when the raise happens outside the `except`.
 - **Ignored results.** A result-returning call whose return value is dropped
   fails silently, exactly the C problem exceptions were invented to fix. Neither
   compiler warns about an unused return value by default; a linter rule can.
@@ -356,7 +359,10 @@ run. The buggy quote answers "we do not ship to NO" for Nordic express; the fix
 raises `KeyError`, and `check_rates` reports `('nordic', 'express')`. The
 TypeScript example compiles under 5.9.3 `--strict` and runs on Node 24; removing
 one `case` from `messageFor` is a compile error. `new Error(msg, { cause })`
-compiles with an ES2022 target.
+compiles with an ES2022 target. Python 3.13 sets `__context__` on a raise inside
+`except`, sets `__suppress_context__` with `from None`, and records nothing when
+the raise follows the `except` block; a TypeScript error thrown inside `catch` has
+no `cause` unless one is passed.
 
 Not checked: the relative cost of raising versus returning in CPython and V8,
 which is why no performance claim is made; the APIs of neverthrow and returns,

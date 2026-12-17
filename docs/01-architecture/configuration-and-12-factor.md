@@ -68,7 +68,7 @@ import os
 import re
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 class ConfigError(Exception): ...
@@ -109,7 +109,7 @@ class EnvReader:
 
 @dataclass(frozen=True)
 class Config:
-    database_url: str
+    database_url: str = field(repr=False)
     port: int
     db_pool_size: int
     log_level: str
@@ -215,13 +215,13 @@ included, to the log instead of sending it.
 ```python
 @dataclass(frozen=True)
 class Config:
-    database_url: str
+    database_url: str = field(repr=False)
     port: int
     db_pool_size: int
     log_level: str
     public_base_url: str
     email_backend: str
-    smtp_url: str
+    smtp_url: str = field(repr=False)
     reset_token_ttl_minutes: int
 
 
