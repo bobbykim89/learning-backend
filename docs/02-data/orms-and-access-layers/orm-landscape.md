@@ -250,8 +250,12 @@ and a joined relation sent a `DISTINCT` id query, then the join, and returned tw
 whole articles. Drizzle's `many()` without the reverse `one()` type-checked, then
 threw at runtime ("not enough information to infer relation"). Prisma's
 `$queryRaw` returned `count(*)` as a `bigint`, typed by whatever the caller writes
-in `$queryRaw<T>`. Prisma 7.10.1 installed no native engine binary: its query
-compiler is WebAssembly, and queries ran through `@prisma/adapter-pg`.
+in `$queryRaw<T>`. The other escape hatches, asked for the same `count(*)`:
+SQLAlchemy's `text()` result was `Any` to mypy, and Kysely's
+``sql<{ n: number }>`…` `` and Drizzle's ``sql<number>`count(*)` `` both
+type-checked as `number` and returned the string `"2"`. Prisma 7.10.1 installed no
+native engine binary: its query compiler is WebAssembly, and queries ran through
+`@prisma/adapter-pg`.
 
 ## Tradeoffs & when it's wrong
 
@@ -330,7 +334,7 @@ bundling.
 Checked in this session on PostgreSQL 18.7 (scratch cluster), with SQLAlchemy 2.1.10 and psycopg 3.3.10 (`mypy --strict`); Prisma 7.10.1 with `@prisma/adapter-pg` 7.10.1, Drizzle 0.45.4, Kysely 0.29.10, TypeORM 1.1.4, MikroORM 7.2.15, node-postgres 8.23.1 (TypeScript 7.0.2 `--strict`, Node 24):
 
 - The SQL block; every snippet above, run against it, and the statements and identity-map results in the table; `prisma generate` with and without the `relationJoins` preview; mypy's revealed row types for Core and ORM.
-- TypeORM `find` with `take`; `save()` sending a `SELECT`, then an `UPDATE` of the changed column in its own transaction; `query()` typed `any`; Drizzle's runtime error without `one()`; Prisma `$queryRaw` returning `bigint`; no native engine binary in Prisma 7.10.1; install sizes.
+- TypeORM `find` with `take`; `save()` sending a `SELECT`, then an `UPDATE` of the changed column in its own transaction; `query()` typed `any`; Drizzle's runtime error without `one()`; Prisma `$queryRaw` returning `bigint`; SQLAlchemy `text()`, Kysely `sql<T>` and Drizzle `sql<T>` (in `select()` and `execute()`) on `count(*)`; Drizzle's SQL-like `select().from().leftJoin()`; no native engine binary in Prisma 7.10.1; install sizes.
 
 Not checked:
 

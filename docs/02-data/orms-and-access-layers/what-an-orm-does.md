@@ -183,7 +183,8 @@ value comes from `await a.author.loadOrFail()`.
 ### Find the bug
 
 Articles gain a JSONB column for loosely structured settings, and editors can tag
-an article. The row lock stops two editors overwriting each other.
+an article. Reading the row under a lock, and refreshing it, stops two editors
+overwriting each other.
 
 ```sql
 ALTER TABLE articles ADD COLUMN meta jsonb NOT NULL DEFAULT '{}';
@@ -199,7 +200,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 
 def add_tag(session: Session, article_id: int, tag: str) -> None:
-    article = session.get_one(Article, article_id, with_for_update=True)
+    article = session.get_one(Article, article_id, with_for_update=True, populate_existing=True)
     tags = article.meta.setdefault("tags", [])
     if tag not in tags:
         tags.append(tag)
@@ -220,7 +221,7 @@ Fix: assign a new value, so the change is seen.
 
 ```python
 def add_tag(session: Session, article_id: int, tag: str) -> None:
-    article = session.get_one(Article, article_id, with_for_update=True)
+    article = session.get_one(Article, article_id, with_for_update=True, populate_existing=True)
     tags = article.meta.get("tags", [])
     if tag not in tags:
         article.meta = {**article.meta, "tags": [*tags, tag]}
@@ -233,11 +234,13 @@ It sent the `SELECT … FOR UPDATE` and an `UPDATE`, and the row held
 column type in `MutableDict.as_mutable(JSONB)` is not enough here: it tracked a
 top-level `setdefault`, but an `append` to the nested list sent no `UPDATE`.
 
-The row lock does its job in both versions. Two fixed `add_tag` calls on one
-article, the second starting 0.2 s after the first and the first holding the row
-for 1 s: the second waited until the first committed, read `{"tags": ["a"]}`, and
-the row ended as `["a", "b"]`. Without `with_for_update`, both read `{}`, and the
-row ended as `["a"]`.
+The lock and the refresh do their job in both versions. Two fixed `add_tag` calls
+on one article, each in a fresh session, the second starting 0.2 s after the first
+and the first holding the row for 1 s: the second waited until the first
+committed, read `{"tags": ["a"]}`, and the row ended as `["a", "b"]`. Without
+`with_for_update`, both read `{}`, and the row ended as `["a"]`. Without
+`populate_existing`, a session that had read the article before another editor
+added `"a"` kept its old `meta` under the lock, and the row ended as `["b"]`.
 
 </details>
 
@@ -310,7 +313,7 @@ sends means knowing the session's state and loader settings.
 Checked in this session on PostgreSQL 18.7 (scratch cluster), SQLAlchemy 2.1.10 with psycopg 3.3.10 (`mypy --strict`), MikroORM 7.2.15 (`@mikro-orm/postgresql`, TypeScript 7.0.2 `--strict`, Node 24):
 
 - The SQL block, both examples and the statements each sent (SQLAlchemy echo, MikroORM `debug: ["query"]`), including the identity-map hits, the stale read and `populate_existing`, autoflush, and MikroORM's `undefined` stub versus the `.ref()` compile error.
-- The Find the bug and its fix, `flag_modified`, `MutableDict` missing a nested `append`, and the two-session interleaving with and without `with_for_update` (read committed).
+- The Find the bug and its fix, `flag_modified`, `MutableDict` missing a nested `append`, and the two-session interleavings (read committed, a fresh session per call): with and without `with_for_update`, and a session already holding the article with and without `populate_existing`.
 - `DetachedInstanceError` on a lazy load after the session closed; the identity map dropping 500 unreferenced unmodified objects.
 
 Not checked:

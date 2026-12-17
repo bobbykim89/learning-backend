@@ -37,8 +37,7 @@ GraphQL resolver that runs once per object.
   per parent, collections as JSON arrays. The SQL itself is
   [Joins, window functions, CTEs](../relational-fundamentals/sql-beyond-crud.md).
 
-Or store the nested data in the parent row, leaving nothing to load:
-[JSONB vs normalized columns](../modeling-patterns/jsonb-vs-normalized-columns.md).
+Or nest the data in the parent row: [JSONB vs normalized columns](../modeling-patterns/jsonb-vs-normalized-columns.md).
 
 ## Why it exists (what came before)
 
@@ -93,8 +92,8 @@ WHERE a.author_id = 3;
 --   150 |       10 |       50 |   30
 ```
 
-Batched loading fetches the same 10 + 50 + 30 rows in three queries (the
-application code follows). Nested as JSON, comments shown (tags work the same
+Batched loading fetches the same 10 + 50 + 30 rows in three queries, one per table
+(the code below does it for comments). Nested as JSON, comments shown (tags work the same
 way), 10 rows in one query:
 
 ```sql
@@ -109,8 +108,8 @@ ORDER BY a.published_at DESC;
 --  92 | article 92 | [{"id" : 91, "body" : "comment 91"}, …4 more]   (first of 10 rows)
 ```
 
-Python, SQLAlchemy 2.1, loading comments. The strategy is an option on the query,
-and a test counts what the page sends:
+Python, SQLAlchemy 2.1, loading comments; the strategy is a query option, and a
+test counts what the page sends:
 
 ```python
 from datetime import datetime
@@ -167,20 +166,19 @@ def test_author_page_query_count() -> None:
         assert len(statements) <= 2
 ```
 
-For author 3 the hook counted 11 statements with lazy loading (60 rows),
-`selectinload` 2 (parents, then `WHERE article_id IN (…)`), `joinedload` 1 (a
-`LEFT OUTER JOIN`, 50 rows), and `subqueryload` 2 (the parent query re-run as a
-subquery), all returning the same page. With `tags` mapped as well, lazy loading
-sent 21 and `joinedload` fetched 150 rows. `joinedload` on a collection needs
-`.unique()`; without it, SQLAlchemy raised `InvalidRequestError`.
+For author 3 the hook counted: lazy loading 11 (60 rows), `selectinload` 2
+(`WHERE article_id IN (…)`), `joinedload` 1 (`LEFT OUTER JOIN`, 50 rows),
+`subqueryload` 2 (the parent query as a subquery); all the same page. In a separate run with a `tags`
+relationship also mapped and loaded, lazy loading sent 21 and `joinedload` fetched
+150 rows. `joinedload` on a collection needs `.unique()`, or SQLAlchemy raises.
 
-After one page view with lazy comments and tags, `pg_stat_statements` (counters
-reset first) listed the comment and tag queries with 10 calls each (50 and 30
-rows) and the article query with 1 call (10 rows): the signature.
+After one lazy page view with comments and tags, `pg_stat_statements` (reset first)
+listed comments and tags at 10 calls each (50, 30 rows), articles at 1 (10 rows).
 
-TypeScript, Kysely, batched; the log hook counts queries:
+TypeScript, Kysely, batched, with the same kind of test:
 
 ```typescript
+import assert from "node:assert/strict";
 import { Kysely, PostgresDialect } from "kysely";
 import pg from "pg";
 
@@ -218,14 +216,21 @@ export async function authorPage(authorId: string) {
     .execute();
   return withComments(articles);
 }
+
+export async function testAuthorPageQueryCount(): Promise<void> {
+  queries.length = 0;
+  await authorPage("3");
+  assert.ok(queries.length <= 2);
+}
 ```
 
-It sent 2 queries, the second as `"article_id" = any($1)`; a per-article loop sent
-11. With tags too: batched 3, the loop 21, and Kysely's `jsonArrayFrom` helper 1
-(a correlated `json_agg` subquery per collection), in which a comment `id` typed
-`string` arrived as the number `91`. Timed over 500 runs (Node 24, Unix socket,
-statement logging off): loop 2.3–2.6 ms, batched 0.32–0.39 ms, JSON 0.48–0.49 ms
-per page, about 0.1 ms per round trip. At a 1 ms network round trip the loop would
+The test passed: 2 queries, the second `"article_id" = any($1)`; a per-article loop
+sent 11. A separate run also loaded tags: batched 3 queries (tags in parallel with
+comments, so two round trips in sequence), the loop 21, and Kysely's
+`jsonArrayFrom` 1 (a correlated `json_agg` per collection), where a comment `id`
+typed `string` arrived as the number `91`. That run, timed over 500 page loads
+(Node 24, Unix socket, logging off): loop 2.3–2.6 ms, batched 0.32–0.39 ms, JSON
+0.48–0.49 ms, about 0.1 ms per round trip. At 1 ms per round trip the loop would
 add about 21 ms and batched about 2 ms: arithmetic, not a measurement.
 
 ### Find the bug
@@ -275,8 +280,7 @@ export async function homePage(limit: number) {
 }
 ```
 
-Two queries; 20 complete articles before and after the new one. Joining comments
-to a subquery that limits the articles also works.
+Two queries; 20 complete articles before and after the new one.
 
 </details>
 
@@ -343,17 +347,15 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster), SQLAlchemy 2.1.10 
 
 - Every SQL block in order with its output; the `pg_stat_statements` counts after one lazy page view.
 - SQLAlchemy statement and row counts per option, with and without tags; `.unique()` being required; `raiseload("*")` raising.
-- Kysely query counts (loop, batched, `jsonArrayFrom`), the SQL sent, `in` expanding per id, the JSON `bigint` id; the timings, setup as stated.
+- The Kysely query-count test; query counts (loop, batched, `jsonArrayFrom`, with and without tags), the SQL sent, `in` expanding per id, the JSON `bigint` id; the timings, setup as stated.
 - The Find the bug (4 articles, then 5 with the last truncated) and its fix (20 complete articles, 2 queries).
 
 Not checked:
 
 - Postgres's limit on bind parameters per statement (65,535 in the wire protocol, as I understand it) and driver behaviour near it.
-- DataLoader's batching and caching semantics; see Phase 5.
 - The Hibernate terminology and fetch-mode history is from memory.
 
-Candidate for `practiced`: put a query-count assertion on every list endpoint of a
-small GraphQL or REST content API, then add a nested field and see which test fails.
+Candidate for `practiced`: query-count tests on every list endpoint of a small content API; add a nested field.
 
 ## Sources
 
