@@ -280,6 +280,7 @@ Not checked:
   test files in sorted order by default, which decides that `test_cancel_api.py`
   runs first.
 - asyncpg: `asyncpg.Pool` as an annotation type and `asyncpg.create_pool(dsn)`.
+- pytest: `@pytest.fixture` with `yield` for teardown, as the snippets use it.
 - `dependency-injector`: `DeclarativeContainer`, `providers.Factory`,
   `providers.Dependency(instance_of=...)`, `provider.override(providers.Object(...))`,
   and overrides as a context manager.

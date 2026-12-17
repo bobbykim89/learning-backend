@@ -217,8 +217,8 @@ app.listen(config.port);
 <details><summary>Answer</summary>
 
 `makeSignupService` runs **inside the handler**, so every signup request builds a
-new `Pool` and a new `SmtpMailer`. Nothing calls `end()` on them, so their
-connections linger until the idle timeout. The wiring code
+new `Pool` and a new `SmtpMailer`. Nothing calls `pool.end()` or `mailer.close()`;
+the pool's connections linger until its idle timeout. The wiring code
 is correct; the problem is when it runs, which is per request instead of once at
 startup.
 

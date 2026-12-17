@@ -200,7 +200,7 @@ client.
 
 **Options considered.**
 
-- Keep server-side sessions, looked up in accounts by every service. Rejected:
+- Keep server-side sessions, looked up in accounts by every other service. Rejected:
   accounts stays on every request path, which is the outage we had.
 - Sessions in a shared Redis that every service reads. Rejected: the single
   point of failure moves from accounts to Redis, and every service is coupled to

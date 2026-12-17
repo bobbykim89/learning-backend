@@ -33,3 +33,11 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `rfcs-and-design-docs.md` covers proposing and reviewing a design before it is made; recording a decision after it is made is
 > [Phase 1 — Architecture Decision Records](../01-architecture/architecture-decision-records.md).
+
+> `retrieval-infrastructure.md` covers the retrieval pipeline built on stored embeddings; `vector-search.md` covers
+> storing and querying embeddings. See [Phase 2 — Vector search and embeddings
+> storage](../02-data/beyond-relational/vector-search.md).
+
+> `database-internals.md` covers storage, WAL and buffer-pool internals; `mvcc-and-vacuum.md` covers MVCC as
+> it affects application behaviour (bloat, `VACUUM`, long transactions). See [Phase 2 — MVCC in Postgres;
+> bloat and `VACUUM`](../02-data/transactions-and-concurrency/mvcc-and-vacuum.md).

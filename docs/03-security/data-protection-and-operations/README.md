@@ -20,3 +20,12 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 
 > `secrets-management.md` covers where secrets live and how they are delivered; typed config loaded once and failing fast is
 > [Phase 1 — Configuration and the 12-factor app](../../01-architecture/configuration-and-12-factor.md).
+
+> `compliance-basics.md` covers when the law requires the data actually gone; `soft-deletes.md` covers the
+> modeling tradeoff of hiding rows. See [Phase 2 — Soft
+> deletes](../../02-data/modeling-patterns/soft-deletes.md).
+
+> `audit-logging.md` covers security audit logs (what to record, tamper resistance, retention);
+> `audit-trails-and-temporal-data.md` covers history tables and temporal data as part of the model. See
+> [Phase 2 — Audit trails, history tables, temporal/bitemporal
+> data](../../02-data/modeling-patterns/audit-trails-and-temporal-data.md).

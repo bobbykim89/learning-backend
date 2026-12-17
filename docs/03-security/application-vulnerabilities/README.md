@@ -15,3 +15,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 
 > `mass-assignment.md` covers the over-posting attack and explicit allowlists; parsing input into typed values is
 > [Phase 1 — Validation at the boundary](../../01-architecture/boundary-validation.md).
+
+> `injection.md` covers the injection attack class across languages; `raw-sql-safely.md` covers building SQL
+> safely in code (parameters, typed builders). See [Phase 2 — Dropping to raw SQL
+> safely](../../02-data/orms-and-access-layers/raw-sql-safely.md).

@@ -41,6 +41,18 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `http-semantics.md` covers what each status code means in HTTP; classifying failures (client or server, retryable or terminal) and the problem-details body is
 > [Phase 1 — Error taxonomy for APIs](../01-architecture/api-error-taxonomy.md).
 
+> `time-and-timezones.md` covers UTC discipline and what a stored timestamp must capture; `data-types.md`
+> covers which Postgres type holds a timestamp and how `timestamptz` behaves. See [Phase 2 — Data types that
+> matter](../02-data/relational-fundamentals/data-types.md).
+
+> `identifier-strategies.md` covers choosing an ID scheme; `btree-indexes.md` covers what random versus
+> ordered keys do to a B-tree. See [Phase 2 — How B-tree indexes
+> work](../02-data/performance/btree-indexes.md).
+
+> `wsgi-asgi-and-clustering.md` covers workers, threads and processes per host; `connection-pooling.md`
+> covers how many database connections that implies, and pooling them. See [Phase 2 — Connection
+> pooling](../02-data/performance/connection-pooling.md).
+
 ## Chapter build
 
 **Build:** One small HTTP server, written twice, once in Python (`asyncio`-based)
