@@ -17,3 +17,6 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > distributed coordination live in
 > [Phase 10 — Rate limiting algorithms](../../10-scaling/rate-limiting-algorithms.md)
 > and [Distributed rate limiting](../../10-scaling/distributed-rate-limiting.md).
+
+> `secrets-management.md` covers where secrets live and how they are delivered; typed config loaded once and failing fast is
+> [Phase 1 — Configuration and the 12-factor app](../../01-architecture/configuration-and-12-factor.md).

@@ -9,3 +9,6 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 - [Optimistic vs pessimistic concurrency control; version columns](optimistic-vs-pessimistic-locking.md)
 - [Transaction scope: where to begin/commit relative to your service layer](transaction-scope.md)
 - [Long transactions and why they're a production hazard](long-transactions.md)
+
+> `transaction-scope.md` covers where the transaction begins and commits within a use case; which layer owns the use case is
+> [Phase 1 — Layered architecture](../../01-architecture/layered-architecture.md).

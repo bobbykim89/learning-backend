@@ -48,6 +48,7 @@ Where dependency injection, testability, and "how do I structure this" live.
 - SOLID, pragmatically — which principles matter daily, which are academic
 - Composition over inheritance; protocols/structural typing (Python `Protocol`, TS interfaces)
 - Domain modeling: entities, value objects, aggregates, invariants
+- Transaction script vs domain model: where business logic lives, and the anemic-model trap
 - DTOs vs domain models vs DB rows — why collapsing them hurts later
 - Validation at the boundary: Pydantic v2, Zod — parse, don't validate
 - Error design: exception hierarchies vs result types, expected vs exceptional failures

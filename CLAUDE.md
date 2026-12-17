@@ -100,6 +100,8 @@ updated: YYYY-MM-DD
 
 ## Smallest example
 
+### Find the bug
+
 ## Tradeoffs & when it's wrong
 
 ### What would change the answer
@@ -113,6 +115,14 @@ updated: YYYY-MM-DD
 
 The `### What would change the answer` subsection is conditional: include it only
 if the topic bears on a decision, and delete the heading otherwise.
+
+The `Find the bug` subsection is conditional too: include it only where a
+realistic implementation can carry a subtle fault, and delete the heading
+otherwise. It goes last inside `## Smallest example`. It holds a realistic
+snippet with no comment, name or heading that points at the fault, followed by
+one `<details><summary>Answer</summary>` block that names the fault, explains why
+it is wrong, and shows the fix. The rule applies from Phase 1 onward; Phase 0
+predates it and is not retrofitted.
 
 `phase:` is the numbered phase folder — `02-data`, not `performance`. A topic inside a
 Phase 2 or Phase 3 subsection adds a second field naming that subfolder:
@@ -266,6 +276,7 @@ understanding. Accordingly:
   implementation with a subtle fault in it and let it be found before naming it.
   Recognising a correct explanation is not the same skill as spotting a wrong
   implementation.
+  Topics carry this as a `Find the bug` subsection; see the topic template.
 - **Ask "what would change your answer?"** after any recommendation, so the
   conditions it depends on stay visible.
 - **Quiz with scenarios, not definitions,** and do not reveal the answer until
