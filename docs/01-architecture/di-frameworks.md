@@ -288,7 +288,9 @@ Not checked:
 - NestJS: `@Injectable()`, `@Inject(token)`, `@Module({ controllers, providers })`,
   `{ provide, useClass }` custom providers, whether a missing provider fails at
   bootstrap (believed yes), standalone application contexts for non-HTTP entry
-  points, and the testing module's `overrideProvider`.
+  points, the testing module's `overrideProvider`, and whether NestJS still
+  requires `experimentalDecorators` and `emitDecoratorMetadata` or supports
+  TC39 standard decorators.
 - tsyringe: `container.register(token, { useClass })`, `container.resolve`,
   `@injectable()`, `@inject(token)`, child containers, and current release
   activity, which the README did not show.

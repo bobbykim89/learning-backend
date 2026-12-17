@@ -151,8 +151,8 @@ filled depends on a list of module names in another file.
 
 Fixes, from least to most explicit:
 
-1. Add the module to the list, or wire the whole package
-   (`packages=["app"]`) so new modules are covered.
+1. Add `app.jobs.reminders` to `modules`. Every future module that uses
+   `Provide` needs the same edit, which is the fragility.
 2. Keep `Provide` markers out of job code. Make the job a plain function of its
    collaborators, and let its entry point pass them in:
 
