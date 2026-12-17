@@ -32,3 +32,13 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 
 > `orm-landscape.md` covers choosing the ORM or query builder; `migration-tooling.md` covers choosing the migration tool, which is
 > often tied to that choice. See [Migration tooling](../schema-evolution/migration-tooling.md).
+
+## Section build
+
+**Build:** Serve a paginated content listing, articles with their author, tags and latest revision, through an ORM in one runtime, with the code kept outside this repository. Reuse the schema from the Relational fundamentals build if it exists. Seed enough rows that page size matters, and put a way to count the statements each request sends into the build before you change anything: a test, or a logging hook on the database connection.
+
+**Exercises:** [What an ORM actually does: identity map, unit of work, change tracking, lazy loading](what-an-orm-does.md), [The N+1 problem — detecting it, and eager loading strategies](n-plus-one.md), [SQLAlchemy 2.0 (Core vs ORM), Prisma vs Drizzle vs Kysely vs TypeORM — tradeoffs](orm-landscape.md), [The repository pattern: value, cost, and when it becomes an anti-pattern](repository-pattern.md), [Dropping to raw SQL safely: parameterization, typed query builders](raw-sql-safely.md), [Query result mapping and avoiding over-fetching](result-mapping-and-overfetching.md).
+
+**Done when:** Queries per request are counted automatically and recorded at page sizes 10 and 100, before and after the fix; after the fix, the count does not grow with page size. One endpoint is rewritten with a typed query builder or raw SQL, and a test sends hostile input into every parameter, including the sort column; the statements the database actually received are recorded. Rows and columns fetched per request, or bytes, are recorded before and after narrowing the select. A short note says whether a repository layer earned its place in this build, with the evidence.
+
+**Result:** _Not built yet._
