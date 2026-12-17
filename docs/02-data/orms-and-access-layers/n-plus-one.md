@@ -353,7 +353,7 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster), SQLAlchemy 2.1.10 
 Not checked:
 
 - Postgres's limit on bind parameters per statement (65,535 in the wire protocol, as I understand it) and driver behaviour near it.
-- The Hibernate terminology and fetch-mode history is from memory.
+- DataLoader's batching (per-object loads collected into one batched query, as claimed above) was not run; see Phase 5. The Hibernate terminology and fetch-mode history is from memory.
 
 Candidate for `practiced`: query-count tests on every list endpoint of a small content API; add a nested field.
 
