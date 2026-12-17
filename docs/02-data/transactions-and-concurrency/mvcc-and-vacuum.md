@@ -21,7 +21,7 @@ stays visible. `ctid` is a version's physical address: page number and slot.
 
 **Snapshots.** A snapshot records which transactions had committed when it was
 taken. A version is visible to it if its `xmin` committed before the snapshot and
-its `xmax` had not. Read committed takes a snapshot per statement; repeatable read
+its `xmax`, if it deleted or replaced the row, had not. Read committed takes a snapshot per statement; repeatable read
 and serializable keep one for the whole transaction
 ([Isolation levels](isolation-levels.md)). The consequence, in the docs' words:
 "reading never blocks writing and writing never blocks reading." A reader that

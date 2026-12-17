@@ -39,7 +39,7 @@ In PostgreSQL:
 - **Read committed** (the default) takes a new snapshot per statement. An `UPDATE`
   that meets a row changed by an open transaction waits for it; if that one
   commits, the update re-checks its `WHERE` against the new version and applies to
-  it, or skips the row if it no longer matches ([Locking and deadlocks](locking-and-deadlocks.md)).
+  it, or skips the row if it no longer matches ([Locking](locking-and-deadlocks.md)).
   So `SET x = x + 1` loses nothing; a value read earlier and written back does.
 - **Repeatable read** reads from one snapshot, taken at the first statement (not
   at `BEGIN`): snapshot isolation. Updating a row another transaction changed

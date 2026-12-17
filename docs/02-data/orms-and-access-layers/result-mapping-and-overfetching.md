@@ -192,8 +192,9 @@ as SQLAlchemy rows and 13.5–14.2 ms as entities loaded with `load_only`.
 
 Narrowing an entity load instead of selecting columns: SQLAlchemy's `load_only`,
 Prisma's `select` and Drizzle's `columns` each sent only the named columns, and
-Prisma's `omit` every column except the named ones. `session.get(Article, 7).title` sent all six columns; `select(Article.title)`
-sent one.
+Prisma's `omit` every column except the named ones.
+`session.get(Article, 7).title` sent all six columns; `select(Article.title)` sent
+one.
 
 ### Find the bug
 

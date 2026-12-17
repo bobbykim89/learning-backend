@@ -330,7 +330,7 @@ Not checked:
 - Loss at an operating-system or power failure, rather than a database crash, was not simulated.
 - The throughput gained by `synchronous_commit = off` on real storage.
 - That a promoted asynchronous replica can lose acknowledged commits was not reproduced; see Phase 10.
-- The history (Haerder and Reuter's C, the NoSQL era) is from memory.
+- The history (C as the odd one out among the letters, the NoSQL era) is from memory.
 
 Candidate for `practiced`: crash a scratch database under write load with
 `synchronous_commit = off` and count the acknowledged rows that are missing.

@@ -267,8 +267,11 @@ about six times per success, and the unluckiest increment failed 215 and 325 tim
 in two runs. The locking threads failed none.
 
 **The case for optimistic.** No lock is held while the application thinks, so
-there is nothing to wait on, no deadlock, and no pooled connection parked on a
-lock. It works across requests and user think time, where locks cannot. With each
+nothing waits on that work and no pooled connection is parked on a lock during it.
+The version-checked `UPDATE` itself still locks its row: it can wait behind
+another writer, and a transaction that updates several rows in different orders
+can still deadlock, so lock ordering and deadlock handling still apply
+([Locking and deadlocks](locking-and-deadlocks.md)). It works across requests and user think time, where locks cannot. With each
 thread on its own row, both strategies took 0.12–0.14 s with no conflicts: when
 writers rarely meet, the version check cost nothing measurable.
 
@@ -328,6 +331,7 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings), 
 
 - Every SQL block above, in order, with the outputs shown; the repeatable-read variant failing with `40001`; a `BEFORE UPDATE` trigger bumping the version for an update that did not.
 - `rename` in both runtimes (`mypy --strict`; node-postgres 8.23.1, TypeScript 7.0.2 `--strict`): new version, `StaleVersion`, `NotFound`; the Find the bug and its fix, raced as described; the contention measurement, run twice.
+- Two transactions each running version-checked `UPDATE`s on rows 1 and 2 in opposite orders: one failed with `deadlock detected` and rolled back, the other committed.
 
 Not checked:
 
