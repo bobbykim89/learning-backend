@@ -161,7 +161,7 @@ export class UserRepository {
   async findByEmail(email: string): Promise<User | null> {
     const { rows } = await this.pool.query(
       "SELECT id, email, name, password_hash FROM users WHERE email = $1 AND deleted_at IS NULL",
-      [email]);
+      [email.trim().toLowerCase()]);
     return rows[0] ?? null;
   }
 
@@ -199,6 +199,11 @@ The login handler queries `users` directly, skipping both the service and the
 repository. The repository applies `deleted_at IS NULL` to every lookup; the
 handler's query does not. **A closed account can still log in and get a
 session**, which matters most when "closed" meant banned or erased on request.
+
+The same skip also loses the repository's email normalisation. Signup stores
+emails lowercased (as in the example above), so a user who types
+`Ana.Silva@corp.com` at login gets "invalid credentials". That one fails loudly,
+in support tickets; the soft-delete one does not.
 
 Nothing fails loudly. Login tests use active users. Account-closure tests check
 that `deleted_at` is set. Each layer is correct on its own. The fault is the

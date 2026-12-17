@@ -311,9 +311,13 @@ service that does I/O and has tests, split into per-feature builder functions
   next.
 - **Entry points drifting apart.** The worker's root forgets the retry or metrics
   wrapper that the HTTP root applies. A shared builder prevents it.
-- **Missing teardown.** Without `close()`, a deploy cuts in-flight queries off
-  mid-transaction, and the database keeps the dead connections until its own
-  timeout.
+- **Missing or misordered teardown.** In Node, a pool that is never closed keeps
+  idle clients, and their sockets keep the event loop alive. The process, or the
+  test runner, then does not exit until the pool's idle timeout empties it.
+  Closing too *early* is the opposite bug: `pool.end()` while requests are still
+  running cuts off in-flight queries. The order is stop accepting work, drain,
+  then close; see
+  [Phase 7 — Graceful shutdown](../07-reliability-and-operations/graceful-shutdown.md).
 - **Construction cycles.** If A needs B and B needs A, manual wiring simply cannot
   be written. Treat that as a design signal and extract the shared part. Some
   containers resolve cycles with lazy proxies, which hides the signal.
@@ -332,6 +336,8 @@ Not checked against primary docs in this session unless noted:
 - node-postgres (`pg`): `new Pool({ connectionString, max })` and `pool.end()`.
   Existence was checked in the pool docs. Whether connections open lazily on
   first query, and the default idle timeout (believed to be 10 seconds), were not.
+  Also unchecked: that idle clients keep the process alive until that timeout
+  (or whether `pg` unrefs idle sockets, e.g. an `allowExitOnIdle` option).
 - Express: `express()`, `express.json()`, `app.use(router)`, `Router()`,
   `req.body`, `res.status().json()`, `app.listen()` returning a Node
   `http.Server`, `server.close(callback)`, and `next(err)`.

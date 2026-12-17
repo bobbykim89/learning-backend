@@ -172,7 +172,7 @@ export function refundsRouter(orders: OrderRepository, refunds: RefundService): 
   router.post("/orders/:id/refund", async (req, res, next) => {
     try {
       const order = await orders.get(req.params.id);
-      if (!order) return res.status(404).end();
+      if (!order || order.customerId !== req.user.id) return res.status(404).end();
       if (order.status !== "delivered") {
         return res.status(409).json({ error: `order is ${order.status}` });
       }
@@ -213,20 +213,30 @@ The handler also reaches past the service into `OrderRepository`. That is the
 visible sign that part of the use case has leaked upward.
 
 Fix: move every rule into the service, so the handler goes back to translating.
+The ownership check moves too. A customer may refund only their own order, and
+an agent may refund any order, so the service needs to know who is acting, not
+just an id.
 
 ```typescript
-async refund(orderId: string, requestedBy: string): Promise<void> {
+type Actor = { id: string; kind: "customer" | "agent" };
+
+async refund(orderId: string, actor: Actor): Promise<void> {
   const order = await this.orders.get(orderId);
   if (!order) throw new OrderNotFound(orderId);
+  if (actor.kind === "customer" && order.customerId !== actor.id) throw new OrderNotFound(orderId);
   if (order.status !== "delivered") throw new NotRefundable(`order is ${order.status}`);
   const ageDays = (this.now().getTime() - order.deliveredAt!.getTime()) / 86_400_000;
   if (ageDays > 30) throw new NotRefundable("refund window closed");
   await this.payments.refund(order.paymentId, order.totalCents);
-  await this.orders.markRefunded(orderId, requestedBy);
+  await this.orders.markRefunded(orderId, actor.id);
 }
 ```
 
-The handler maps `NotRefundable` to 409 and no longer needs the repository.
+The handler passes `{ id: req.user.id, kind: "customer" }`, maps `NotRefundable`
+to 409, and no longer needs the repository. The consumer passes an agent actor.
+If the ownership check were dropped in the move, any logged-in customer could
+refund any order; see
+[Phase 3 — Broken object-level authorization](../03-security/authorization/broken-object-level-authorization.md).
 `now` is a new constructor parameter, injected because the rule now lives in code
 that tests call directly. A redelivered message still races
 with itself between the check and `markRefunded`. Closing that gap needs an
