@@ -305,8 +305,9 @@ job with one layer less.
   seam, and a domain repository is the cheapest one. If tests run against a real
   Postgres quickly, the seam buys less and the layer can go.
 - **Is there a rule every query must apply** (soft delete, tenant scoping)? Then
-  keep queries behind one repository or one session-wide hook, and check by-id
-  lookups and identity-map hits, which skip both.
+  keep queries behind one repository or one session-wide hook. A by-id
+  `Session.get` skips a repository's query filter, and an identity-map hit skips
+  a session hook.
 - **Do reads span several tables** (feeds, pages with relations)? Then write
   methods per use case that load across tables, not per-table repositories that
   the service combines.

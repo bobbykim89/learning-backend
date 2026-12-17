@@ -285,8 +285,11 @@ cannot happen.
 Recommendation, given those cases: select columns for lists, feeds, exports and
 anything on a hot path; load entities where a use case edits and saves them. Mark
 large columns deferred in the mapping, with loads that raise rather than query,
-so an entity load does not drag them along by accident. Never `SELECT *` across a
-join.
+so an entity load does not drag them along by accident. With SQLAlchemy 2.1.10,
+`mapped_column(deferred=True, deferred_raiseload=True)` on `body` and `meta` made
+`select(Article)` send only the other four columns, reading `body` raised
+`InvalidRequestError`, and `.options(undefer(Article.body))` loaded it in the same
+query. Never `SELECT *` across a join.
 
 ### What would change the answer
 
@@ -330,7 +333,7 @@ proportional to the columns fetched.
 Checked in this session on PostgreSQL 18.7 (scratch cluster), SQLAlchemy 2.1.10 with psycopg 3.3.10 (`mypy --strict`), Kysely 0.29.10 with node-postgres 8.23.1, Prisma 7.10.1, Drizzle 0.45.4 (TypeScript 7.0.2 `--strict`, Node 24):
 
 - Every SQL block in order, its output and the `EXPLAIN (ANALYZE, BUFFERS, SERIALIZE)` lines; both snippets, the timings (setup as stated) and the Kysely result type rejecting `body`.
-- `pg_stat_statements` (1.12 on 18.7) having no bytes-sent column; `session.get` sending all columns; `load_only`, `raiseload=True` and the 11 statements; the SQL sent by Prisma `select`/`omit` and Drizzle `columns`.
+- `pg_stat_statements` (1.12 on 18.7) having no bytes-sent column; `session.get` sending all columns; `load_only`, `raiseload=True` and the 11 statements; `mapped_column(deferred=True, deferred_raiseload=True)` with `undefer`; the SQL sent by Prisma `select`/`omit` and Drizzle `columns`.
 - The Find the bug (the received `select *`, the row, the wrong deletion), its fix, and the psycopg `dict_row`, tuple and SQLAlchemy Core behaviour.
 
 Not checked:

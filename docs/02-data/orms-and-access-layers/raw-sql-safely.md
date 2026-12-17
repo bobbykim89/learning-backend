@@ -185,10 +185,12 @@ same input:
 | Drizzle 0.45 | ``sql`…${v}` ``, builder | `sql.raw` | `sql.identifier` |
 | Prisma 7.10 | ``$queryRaw`…${v}` `` | `$queryRawUnsafe`, `Prisma.raw` | none |
 
-Lists: Drizzle expanded a JS array in its `sql` template to `($1, $2)`, Prisma
-needs `Prisma.join`, and SQLAlchemy's `bindparam("ids", expanding=True)` rendered an
-empty list as a subquery that matches nothing, where a hand-built `IN ()` is a
-syntax error.
+Lists: Drizzle expanded a JS array in its `sql` template to `IN ($1, $2)`, and an
+empty array to `IN ()`, which failed with `42601 syntax error`. With
+``= ANY(${sql.param(ids)})`` it sent one array parameter and returned no rows for
+`[]`; its builder's `inArray(col, [])` sent `where false`. Prisma needs
+`Prisma.join`, and SQLAlchemy's `bindparam("ids", expanding=True)` rendered an
+empty list as a subquery that matches nothing.
 
 ### Find the bug
 
@@ -290,10 +292,11 @@ looks for.
 - **Does the Python project run pyright, or only mypy?** Under pyright,
   psycopg's `LiteralString` typing rejects f-strings in `execute`; under mypy,
   add a lint rule or rely on review.
-- **Must a client sort or filter by many columns?** Then an allowlist that maps
-  API names to columns, which also limits sorting to indexed columns.
 - **Does the code set session options from input** (`statement_timeout`,
-  `search_path`)? Then `set_config()` with a parameter; `SET` cannot take one.
+  `search_path`)? Then `set_config()` with a parameter, since `SET` cannot take
+  one, and allowlist the value too: a parameterized `search_path` still lets the
+  input choose which schema's tables the queries read, which in a schema-per-tenant
+  design is another tenant's data.
 
 ## Failure modes & operational cost
 
@@ -318,7 +321,7 @@ string-in helpers.
 Checked in this session on PostgreSQL 18.7 (scratch cluster, `log_statement = 'all'` to see what the server received), psycopg 3.3.10 (Python 3.13, and 3.14 for template strings), SQLAlchemy 2.1.10, mypy 2.5.0 `--strict`, pyright 1.1.414; node-postgres 8.23.1, Kysely 0.29.10, Drizzle 0.45.4, Prisma 7.10.1 with `@prisma/adapter-pg` (TypeScript 7.0.2 `--strict`, Node 24):
 
 - Every SQL block in order; `IN ($1)` with an array (`operator does not exist` under `PREPARE`, `22P02` from node-postgres); `SET … = $1` and `set_config`; single versus multiple statements with and without parameters, in both drivers.
-- Both `list_articles` versions and their rejected inputs; the object-literal `"constructor"` lookup; the template-string, f-string, `sql` and `sql.raw` lines; every row of the twins table, including `sql.ref`/`sql.id` and `sql.identifier` doubling an embedded `"`; list expansion in Drizzle, `Prisma.join` and SQLAlchemy's expanding `bindparam`.
+- Both `list_articles` versions and their rejected inputs; the object-literal `"constructor"` lookup; the template-string, f-string, `sql` and `sql.raw` lines; every row of the twins table, including `sql.ref`/`sql.id` and `sql.identifier` doubling an embedded `"`; list expansion in Drizzle (including `IN ()` failing on an empty array, `= ANY(${sql.param(ids)})` and `inArray` returning no rows), `Prisma.join` and SQLAlchemy's expanding `bindparam`.
 - Kysely's runtime direction check, SQLAlchemy's string `order_by`, the compile errors for plain-string calls, and pyright versus mypy on `LiteralString`.
 - The Find the bug, the statement received and its error; the fix; the `pg.escapeIdentifier` variant.
 
