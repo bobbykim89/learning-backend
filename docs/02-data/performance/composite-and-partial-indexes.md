@@ -69,7 +69,8 @@ page is often the larger part of the work.
 The 1,000,000-row `articles` table from [B-tree
 indexes](btree-indexes.md#smallest-example), freshly loaded, with only its primary
 key; PostgreSQL 18.7, default settings, UTC, `VACUUM ANALYZE` after each index
-change. Author 42 has 100 articles spread evenly from January 2024 to November
+change. Each block below drops its indexes at the end, so the next starts from the
+primary key alone. Author 42 has 100 articles spread evenly from January 2024 to November
 2026.
 
 **Column order.** One author's articles in a quarter:
@@ -87,6 +88,7 @@ DROP INDEX articles_published_author_idx;
 CREATE INDEX articles_author_published_idx ON articles (author_id, published_at);
 --  Bitmap Index Scan on articles_author_published_idx   (9 rows)
 --    Buffers: shared hit=9 read=3
+DROP INDEX articles_author_published_idx;
 ```
 
 Both list `author_id = 42` under `Index Cond`; only the second reads less for it.
@@ -109,16 +111,24 @@ PREPARE drafts(bigint, text) AS
 SET plan_cache_mode = force_generic_plan;
 EXPLAIN (COSTS OFF) EXECUTE drafts(42, 'draft');
 --  Parallel Seq Scan … Filter: ((author_id = $1) AND (status = $2))
+RESET plan_cache_mode;
+DROP INDEX articles_drafts_idx;
 ```
 
-Inserting 50,000 published rows left the partial index's size unchanged. With
-`status = 'draft'` written into the prepared statement and only `author_id` as a
-parameter, the generic plan used the index again.
+Inserting 50,000 published rows left the partial index's size unchanged. Under the
+default `plan_cache_mode = auto`, eight executions of `drafts` all got custom plans
+(`pg_prepared_statements`: 0 generic, 8 custom), which used the partial index. The
+risk is a generic plan: PostgreSQL switches to one after five executions when its
+estimated cost is close to the custom plans' average, or always under
+`force_generic_plan`, and a generic plan cannot use the index. With `status =
+'draft'` written into the statement and only `author_id` as a parameter, even the
+forced generic plan used it.
 
 **Covering index and index-only scans.** The same quarter query, asking only for
 columns in the index:
 
 ```sql
+ALTER TABLE articles SET (autovacuum_enabled = false);   -- so the middle plan shows
 CREATE INDEX articles_author_published_idx ON articles (author_id, published_at)
   INCLUDE (title);                        -- 47 MB; without INCLUDE, 30 MB
 VACUUM articles;
@@ -133,8 +143,7 @@ VACUUM articles;
 --  same query: Heap Fetches: 0
 ```
 
-`autovacuum` was disabled on the table for this run so that the second plan could
-be seen. A condition on `title` alone appeared as a `Filter` on the index-only
+A condition on `title` alone appeared as a `Filter` on the index-only
 scan, not as an `Index Cond`: included columns are read, not searched. Updating an
 included column ended HOT updates on a test table, exactly as a key column does.
 
@@ -202,9 +211,9 @@ and read 25 pages. Each composite added for one shape is another write cost.
 
 **Partial, for and against.** For a fixed, selective condition, a partial index is
 a fraction of the size and costs nothing on writes outside the predicate. Against:
-it serves only queries whose SQL implies the predicate. A query builder that sends
-the status as a parameter, or a code path that omits it, falls back to a table scan
-without error. Changing the predicate means building a new index.
+it serves only queries whose SQL implies the predicate. A code path that omits the
+condition falls back to a table scan without error, and one that sends it as a
+parameter does so whenever its statement runs a generic plan. Changing the predicate means building a new index.
 
 **Covering, for and against.** An index-only scan skips table pages, which is most
 of the work for a lookup that returns many scattered rows. Against: included
@@ -225,8 +234,9 @@ whose plan shows the table reads dominating, on columns that rarely change.
   accept bitmap combinations.
 - **Does the query always carry the same selective condition** (`status =
   'draft'`, `processed_at IS NULL`)? Then make the index partial on it. If that
-  value arrives as a bind parameter, a partial index won't do: once the statement
-  runs as a generic plan, it cannot use the index.
+  value arrives as a bind parameter, the index is at risk: any execution on a
+  generic plan (forced, or chosen because it costs about the same) skips it, so
+  write the condition into the SQL.
 - **Is the table updated faster than vacuum keeps up?** Then index-only scans turn
   into heap fetches and `INCLUDE` buys little; don't cover. On an insert-mostly
   table that vacuum keeps all-visible, covering pays.
@@ -239,8 +249,8 @@ whose plan shows the table reads dominating, on columns that rarely change.
   most of the index, as in the Find the bug. It shows only as buffers per row
   returned.
 - **A partial index that stops being chosen.** An ORM or driver sends the predicate's
-  value as a parameter, and the plan becomes a table scan once the statement goes
-  generic.
+  value as a parameter, and the plan becomes a table scan whenever the statement
+  runs a generic plan.
 - **Redundant indexes.** `(a)` beside `(a, b)` is usually covered by the latter's
   prefix, at the cost of a bigger index per lookup. Check `idx_scan` before
   dropping either.
@@ -265,9 +275,11 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings, U
   list skip scan as new in 18.
 - Backward scan for `DESC`; the mixed-direction sort; `BitmapAnd` for a week, one
   index plus filter for a quarter.
-- Partial index: generic plan with a parameter refused, with a literal predicate
-  used; size unchanged by writes outside it. Docs: "parameterized query clauses do
-  not work with a partial index".
+- Partial index: forced generic plan with a parameter refused, with a literal
+  predicate used; under `auto`, 8 of 8 executions custom and using it (also with
+  an extra `author_id` index); size unchanged by writes outside it. Docs: the
+  five-custom-plans rule (`PREPARE`) and "parameterized query clauses do not work
+  with a partial index".
 - `INCLUDE`: size, index-only scan, `Heap Fetches` before and after `VACUUM`,
   filter on an included column, HOT ended by updating one.
 - The Find the bug, its fix and the partial alternative.
@@ -276,6 +288,8 @@ Not checked:
 
 - Which versions introduced `INCLUDE` and index-only scans.
 - How the planner costs a skip scan, beyond the two cases tried.
+- An automatic switch (under `auto`) to a generic plan that skips a partial index;
+  not reproduced here.
 - How large `Heap Fetches` gets under real autovacuum settings, rather than with
   autovacuum disabled.
 - The history in "Why it exists" and the Stonebraker DOI are from memory.
