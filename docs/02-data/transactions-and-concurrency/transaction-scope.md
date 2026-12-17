@@ -31,9 +31,12 @@ connection that holds the transaction, so something has to carry it:
 - **An explicit parameter.** Every repository method takes the connection or
   client. Visible in every signature, and a repository cannot run outside the
   caller's transaction by accident.
-- **A unit of work.** An object created per transaction that holds the
-  connection and hands out repositories bound to it (Fowler's Unit of Work; ORM
-  sessions work this way).
+- **A unit of work.** An application-level object created per transaction that
+  holds the connection and hands out repositories bound to it: the unit-of-work
+  port of [Phase 1 — Ports and adapters](../../01-architecture/ports-and-adapters.md).
+  Fowler's Unit of Work, which ORM sessions implement, is a different thing: it
+  tracks changed objects and writes them at flush ([What an ORM does](../orms-and-access-layers/what-an-orm-does.md)).
+  An ORM session can play both roles.
 - **An implicit context.** The current transaction stored in a `contextvars`
   variable (Python) or `AsyncLocalStorage` (Node), which repositories look up.
   Signatures stay clean; a repository called where no transaction is set silently

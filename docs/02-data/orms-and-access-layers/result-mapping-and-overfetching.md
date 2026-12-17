@@ -191,8 +191,8 @@ something even for narrow columns: 2,000 rows of the three columns took 4.7–5.
 as SQLAlchemy rows and 13.5–14.2 ms as entities loaded with `load_only`.
 
 Narrowing an entity load instead of selecting columns: SQLAlchemy's `load_only`,
-Prisma's `select` and `omit`, and Drizzle's `columns` each sent only the named
-columns. `session.get(Article, 7).title` sent all six columns; `select(Article.title)`
+Prisma's `select` and Drizzle's `columns` each sent only the named columns, and
+Prisma's `omit` every column except the named ones. `session.get(Article, 7).title` sent all six columns; `select(Article.title)`
 sent one.
 
 ### Find the bug
@@ -279,8 +279,8 @@ page seven to nine times slower through the ORM. A narrow select can be served b
 index without touching the table
 ([Composite, partial and covering indexes](../performance/composite-and-partial-indexes.md)).
 A column added to the table later does not flow into the result, and with it into
-memory, caches or a response. Every name in the result is chosen, so collisions
-cannot happen.
+memory, caches or a response. Every name in the result is chosen, so a collision
+shows in the select list, where it can be aliased.
 
 Recommendation, given those cases: select columns for lists, feeds, exports and
 anything on a hot path; load entities where a use case edits and saves them. Mark

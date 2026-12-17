@@ -41,7 +41,7 @@ client pick any column, including unindexed and private ones.
 literal parts and the values separately; an ordinary template literal or f-string
 joins them into one string before any library sees it. Each such helper has an
 escape hatch that takes a finished string, and that hatch is the injection risk.
-**Typed query builders** (Kysely, Drizzle's query API, SQLAlchemy Core) build the
+**Typed query builders** (Kysely, Drizzle's SQL-like API, SQLAlchemy Core) build the
 statement from method calls, so values are always parameters and identifiers come
 from the schema. Where you write raw SQL is a property of the tool
 ([ORM landscape](orm-landscape.md)); the injection attack class itself is
@@ -181,7 +181,7 @@ same input:
 |---|---|---|---|
 | psycopg 3.3 | `%s`; `t"…{v}"` | f-string or `+` into `execute` | `sql.Identifier`, `t"{name:i}"` |
 | SQLAlchemy 2.1 | `text("… :v")` with params | `text(f"…")` | mapped columns |
-| Kysely 0.29 | ``sql`…${v}` ``, builder | `sql.raw` | `sql.ref`, `sql.id` (quoted) |
+| Kysely 0.29 | ``sql`…${v}` ``, builder | `sql.raw` | `sql.ref`, `sql.id` (quoted; allowlist first: Kysely documents them as unsafe with unchecked input) |
 | Drizzle 0.45 | ``sql`…${v}` ``, builder | `sql.raw` | `sql.identifier` |
 | Prisma 7.10 | ``$queryRaw`…${v}` `` | `$queryRawUnsafe`, `Prisma.raw` | none |
 

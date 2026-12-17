@@ -307,8 +307,9 @@ needs a real unit of work.
 - **Is the runtime constrained** (serverless cold starts, edge, bundle size, a
   build without a code-generation step)? Then thin builders over a driver; check
   the current Prisma runtime requirements for the target.
-- **Python or TypeScript?** In Python the question is mostly Core or ORM inside
-  SQLAlchemy; in TypeScript the tools differ far more.
+- **Python or TypeScript?** In Python, SQLAlchemy covers both ends, and the first
+  bullet picks Core or ORM; in TypeScript the runtime narrows nothing, and the
+  bullets above decide between the tools.
 
 ## Failure modes & operational cost
 
@@ -341,6 +342,7 @@ Not checked:
 - Migration tools (Alembic, `prisma migrate`, `drizzle-kit`, Kysely `Migrator`, TypeORM migrations): none were run.
 - Kysely type generation from a database (such as `kysely-codegen`), Prisma TypedSQL, Drizzle's relational query API in its 1.0 releases, TypeORM's lazy relations, SQLAlchemy's asyncio extension.
 - Serverless and edge support for each tool, and Prisma's runtime requirements outside Node.
+- Prisma 8 (a release candidate on npm's `latest` tag at review time) was not checked.
 - The history (dates of Kysely, Drizzle and Prisma's approaches) is from memory.
 
 Candidate for `practiced`: implement one GraphQL list field with nested comments

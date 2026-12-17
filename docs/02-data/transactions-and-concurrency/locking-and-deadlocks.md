@@ -10,8 +10,9 @@ updated: 2026-12-17
 
 PostgreSQL uses locks to keep writers apart. Readers do not need them: a plain
 `SELECT` reads a snapshot and takes no row lock ([MVCC and `VACUUM`](mvcc-and-vacuum.md)).
-Every lock a statement takes is held until its transaction ends; none is
-released at the end of the statement.
+Every lock a statement takes is held until its transaction ends, or until a
+rollback to a savepoint taken before it; none is released at the end of the
+statement.
 
 **Row locks** come in four modes. Each writing statement takes one, and
 `SELECT … FOR <mode>` takes one explicitly:
@@ -329,6 +330,7 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings), 
 - The row-lock conflict table: all 16 pairs of explicit modes; non-key `UPDATE` vs `FOR KEY SHARE` (no wait), key `UPDATE` and `DELETE` vs `FOR KEY SHARE` (wait); a child insert waited behind `FOR UPDATE`, not behind `FOR NO KEY UPDATE`.
 - Table locks: writers of different rows did not wait; an open `CREATE INDEX` let a `SELECT` through and made an `INSERT` wait; a `SELECT` queued behind a waiting `ALTER TABLE`, and `pg_blocking_pids` named the `ALTER`.
 - A waiter showed `wait_event = transactionid` and an ungranted `ShareLock` on the holder's xid, which was the row's `xmax`, and the lock itself wrote WAL; `… WHERE id = ANY('{2,1}') ORDER BY id FOR UPDATE` locked row 1 before waiting on row 2; defaults `deadlock_timeout` 1 s, `lock_timeout` 0.
+- `ROLLBACK TO SAVEPOINT` released a row lock taken after the savepoint (a waiting `UPDATE` completed) and kept one taken before it until `COMMIT`.
 - The Find the bug, its fix (node-postgres 8.23.1, TypeScript 7.0.2 `--strict`, Node 24) and the Python version (psycopg 3.3.10, `mypy --strict`), both raced as described.
 
 Not checked:

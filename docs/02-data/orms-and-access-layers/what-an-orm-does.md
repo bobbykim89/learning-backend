@@ -30,10 +30,11 @@ of them is built.
   and `DELETE` statements in an order that satisfies foreign keys. Code changes
   objects; the session decides the SQL. Where that transaction begins and ends
   relative to the service layer is [Transaction scope](../transactions-and-concurrency/transaction-scope.md).
-- **Change tracking.** How the unit of work knows what changed. The ORM records
-  each attribute assignment, or keeps a snapshot of every loaded object and diffs
-  it at flush. Either way the `UPDATE` names only the changed columns. Anything
-  the ORM did not see, it does not write.
+- **Change tracking.** How the unit of work knows what changed. SQLAlchemy
+  records each attribute assignment; MikroORM keeps a snapshot of every loaded
+  object and diffs it at flush. In both, the `UPDATE` named only the changed
+  columns, but that is each tool's choice, not a rule. An ORM that tracks
+  assignments does not write a change it did not see.
 - **Lazy loading.** "An object that doesn't contain all of the data you need but
   knows how to get it." A relation that was not loaded with its parent is fetched
   the first time it is used. In Python an attribute access can run a query, so
@@ -44,10 +45,11 @@ Lazy loading inside a loop is where the N+1 problem comes from: one query for th
 list, one more per item. Detecting it and choosing a loading strategy is
 [The N+1 problem](n-plus-one.md).
 
-These mechanisms belong to Fowler's *Data Mapper* style, where plain domain
-objects know nothing of the database and a separate layer moves data between the
-two. In *Active Record*, each object wraps a row and saves itself. Which tools sit
-where is [ORM landscape](orm-landscape.md).
+The identity map and unit of work are characteristic of Fowler's *Data Mapper*
+style, where plain domain objects know nothing of the database and a separate
+layer moves data between the two. In *Active Record*, each object wraps a row and
+saves itself, though such ORMs also track changes and load relations lazily. Which
+tools sit where is [ORM landscape](orm-landscape.md).
 
 ## Why it exists (what came before)
 
@@ -247,7 +249,8 @@ added `"a"` kept its old `meta` under the lock, and the row ended as `["b"]`.
 ## Tradeoffs & when it's wrong
 
 **The case for the session.** Code edits objects and the ORM works out the SQL:
-only changed columns, inserts ordered for foreign keys, all in one transaction. A
+inserts ordered for foreign keys, updates of the changed columns (in both tools
+run here), all in one transaction. A
 rule that touches several related objects reads as plain code. The identity map
 keeps one copy of each row per session, so two parts of a request cannot disagree
 about it, and repeated lookups by key are free. For a rich domain model edited in
@@ -265,8 +268,8 @@ does the same job with every query visible.
 Recommendation, given those cases: use the session where a transaction edits a
 graph of objects, and keep it short, one per request or use case. For read paths,
 make loading explicit: set relations to raise on lazy access (SQLAlchemy
-`lazy="raise"` or `raiseload("*")`, MikroORM `.ref()`), and state in each query
-what it loads.
+`lazy="raise"` or `raiseload("*")`) or make an unloaded relation a compile error
+(MikroORM `.ref()`), and state in each query what it loads.
 
 ### What would change the answer
 
@@ -298,8 +301,9 @@ what it loads.
 - **Autoflush in surprising places.** A constraint violation from a pending
   change surfaces on an unrelated `SELECT`, and the stack trace points at the
   query, not at the assignment.
-- **Untracked changes.** The Find the bug: in-place mutation of a JSON, array or
-  other mutable value is lost without an error.
+- **Untracked changes.** The Find the bug: in an ORM that tracks assignments,
+  such as SQLAlchemy, in-place mutation of a JSON, array or other mutable value is
+  lost without an error. MikroORM's snapshot diff wrote a nested push.
 - **Changes written by accident.** A modified object is written at the next flush
   even if the code only meant to change it for display.
 
@@ -315,12 +319,14 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster), SQLAlchemy 2.1.10 
 - The SQL block, both examples and the statements each sent (SQLAlchemy echo, MikroORM `debug: ["query"]`), including the identity-map hits, the stale read and `populate_existing`, autoflush, and MikroORM's `undefined` stub versus the `.ref()` compile error.
 - The Find the bug and its fix, `flag_modified`, `MutableDict` missing a nested `append`, and the two-session interleavings (read committed, a fresh session per call): with and without `with_for_update`, and a session already holding the article with and without `populate_existing`.
 - `DetachedInstanceError` on a lazy load after the session closed; the identity map dropping 500 unreferenced unmodified objects.
+- Reviewer's Run 1 (MikroORM 7.2.15): with a `p.json()` property, `(a.meta.tags ??= []).push("postgres")` then `flush()` sent `update "articles" set "meta" = ?`; a second fork's nested push was written too; the row ended `{"tags": ["postgres", "mvcc"]}`.
 
 Not checked:
 
 - Whether MikroORM's identity map holds strong references (so a long-lived `EntityManager` grows) and what its docs recommend for request scoping.
 - SQLAlchemy's `expire_on_commit` and `autoflush` defaults in older versions; the flush ordering rules beyond the case shown.
 - The history (TopLink, Hibernate, SQLAlchemy's first release in 2006) is from memory.
+- Which other ORMs update only changed columns by default, and how Active Record ORMs track changes, are from memory.
 
 Candidate for `practiced`: build one use case that edits an article, its tags and
 an author with the session, then the same with plain statements, and count the

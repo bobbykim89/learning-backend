@@ -53,7 +53,8 @@ Durability can be weakened on purpose, per table or per transaction:
   `wal_writer_delay`" (200 ms by default in the scratch cluster), and it can be set
   per transaction.
 - **`UNLOGGED` tables.** Writes skip the WAL. After a crash or unclean shutdown
-  the table is emptied, and its contents never reach a standby.
+  the table is emptied. On a standby it exists but cannot be read, and it is
+  empty after a failover.
 - **`fsync = off`.** Not a trade: on an operating-system or hardware crash it
   risks "arbitrarily bad corruption" of the whole cluster, per the same docs.
 - **Asynchronous replication.** A commit acknowledged by the primary can be lost
@@ -67,11 +68,11 @@ to undo them: a log of its own, a restart procedure, and rules about who may tou
 a record while it is being changed. Every program did it differently, and the
 undo code ran only after failures, so it was the least tested code in the system.
 
-Jim Gray's work in the 1970s made the transaction the unit of both recovery and
-concurrency: the system, not the program, undoes an incomplete one and keeps
-concurrent ones apart. Haerder and Reuter coined the acronym in 1983. Their C is
-the odd one out, because it is a property of the application's transactions that
-the database can only partly enforce, through declared constraints.
+Where the transaction and the acronym came from is in
+[What a relational database does for you](../relational-fundamentals/what-a-database-does.md).
+Of the four letters, C is the odd one out: it is a property of the application's
+transactions that the database can only partly enforce, through declared
+constraints.
 
 Later stores gave up multi-row transactions to scale writes across machines, and
 later still some systems brought them back at a latency cost
@@ -218,7 +219,9 @@ Fix: roll back before releasing.
 ```
 
 With it, the same sequence left the connection `idle`, the other session's update
-went through, and the balances were 4500 and 500. In Python, psycopg 3's
+went through, and the balances were 4500 and 500. The fix still locks the two
+rows in argument order, so opposite transfers between the same two accounts can
+deadlock ([Locking and deadlocks](locking-and-deadlocks.md)). In Python, psycopg 3's
 `conn.transaction()` block rolls back on any exception, and psycopg_pool 3.3.4
 rolled back a connection returned mid-transaction, logging a warning. The same
 function, with the same two exception classes:
@@ -273,7 +276,7 @@ isolation level by the anomalies the code can tolerate, which is its own decisio
 
 - **Can the data be rebuilt from elsewhere** (a cache, a projection, counters
   recomputable from events)? Then an `UNLOGGED` table is acceptable: writes skip
-  the WAL, and the table is emptied after any crash and absent on replicas.
+  the WAL, the table is emptied after any crash, and a standby cannot read it.
 - **Has anyone been told the write is done** (a payment, an order confirmation)?
   Then keep `synchronous_commit` on, and if the system fails over to replicas,
   look at synchronous replication too: an asynchronous replica can lose
@@ -319,13 +322,15 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings):
 - The Find the bug and its fix (node-postgres 8.23.1, TypeScript 7.0.2 `--strict`, Node 24), including the notice, the `55P03` wait and the `25P02` failures.
 - The Python version (psycopg 3.3.10, `mypy --strict`) and psycopg_pool 3.3.4 rolling back a returned connection.
 - The PostgreSQL 18 docs passages quoted (asynchronous commit, `CREATE TABLE … UNLOGGED`).
+- An unlogged table on a streaming standby: listed in `pg_class`, unreadable ("cannot access temporary or unlogged relations during recovery"), and empty after promotion, while a logged table kept its rows.
+- Opposite transfers with the fixed statements, two sessions interleaved (debit 1, debit 2, credit 2 waits, credit 1): `40P01` for one.
 
 Not checked:
 
 - Loss at an operating-system or power failure, rather than a database crash, was not simulated.
 - The throughput gained by `synchronous_commit = off` on real storage.
 - That a promoted asynchronous replica can lose acknowledged commits was not reproduced; see Phase 10.
-- The history (Gray, Haerder and Reuter, the NoSQL era) is from memory.
+- The history (Haerder and Reuter's C, the NoSQL era) is from memory.
 
 Candidate for `practiced`: crash a scratch database under write load with
 `synchronous_commit = off` and count the acknowledged rows that are missing.

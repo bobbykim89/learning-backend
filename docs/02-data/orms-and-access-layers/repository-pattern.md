@@ -219,8 +219,8 @@ returns objects the ORM does not track.
 ### Find the bug
 
 `SqlArticles` grows two methods, next to `_live` and `published_by`: tag pages
-list published articles with a tag, and the editor opens any article, draft or
-published, by id.
+list published articles with a tag, and the editor opens a draft or a published
+article by id.
 
 ```python
 class ArticleNotFound(Exception):

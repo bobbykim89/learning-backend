@@ -14,9 +14,10 @@ PostgreSQL the versions live in the table itself.
 
 **Row versions.** Every row version (a *tuple*) carries two transaction ids:
 `xmin`, the transaction that created it, and `xmax`, the transaction that deleted
-or replaced it (0 if none has). An `UPDATE` never changes a row in place. It writes
-a new version and sets `xmax` on the old one. A `DELETE` only sets `xmax`. `ctid`
-is a version's physical address: page number and slot.
+or replaced it, or that locked it (0 if none has). An `UPDATE` never changes a row
+in place. It writes a new version and sets `xmax` on the old one. A `DELETE` only
+sets `xmax`. A locker's or a rolled-back deleter's `xmax` stays set, and the row
+stays visible. `ctid` is a version's physical address: page number and slot.
 
 **Snapshots.** A snapshot records which transactions had committed when it was
 taken. A version is visible to it if its `xmin` committed before the snapshot and
@@ -27,8 +28,9 @@ and serializable keep one for the whole transaction
 meets a row being updated reads the old version without waiting. Statements that
 lock the whole table are the exception: `VACUUM FULL`, below, blocks readers.
 
-**Dead tuples and `VACUUM`.** A version that no snapshot can still see is dead,
-but it stays where it is, taking space, until vacuum removes it. Plain `VACUUM`:
+**Dead tuples and `VACUUM`.** A version whose deleting transaction committed is
+dead. Once no snapshot can still see it, it is removable, but it stays where it
+is, taking space, until vacuum removes it. Plain `VACUUM`:
 
 - removes dead tuples from the table and their entries from its indexes, and
   records the space as free for new versions;
@@ -46,12 +48,10 @@ but it stays where it is, taking space, until vacuum removes it. Plain `VACUUM`:
 
 **The xmin horizon.** Vacuum may remove a dead version only if every snapshot that
 could still need it is gone. The oldest transaction any open snapshot still
-considers running is the *xmin horizon*. Versions that died after it are "dead but
-not yet removable". The horizon is not per table. A repeatable-read transaction
-that had read only `articles`, or a read committed one idle after an `UPDATE` of
-`articles`, kept vacuum from removing dead tuples in an unrelated table. A read
-committed transaction idle after a plain `SELECT` did not. What holds the horizon
-back in practice is [Long transactions](long-transactions.md).
+considers running is the *xmin horizon*. Versions that died after it are dead but
+not removable, which `VACUUM VERBOSE` reports as "dead but not yet removable". The
+horizon is not per table: a session holding it back stops cleanup in every table
+of the database. Which sessions hold it is [Long transactions](long-transactions.md).
 
 **Autovacuum.** A background launcher vacuums and analyzes each table when enough
 has changed. A table is vacuumed once its dead tuples exceed the smaller of
@@ -135,7 +135,7 @@ SELECT ctid, xmin, xmax, views FROM articles WHERE id = 1;
 ```
 
 The new version landed on the last page; the old one, at `(0,1)`, is dead: its
-`xmax` committed, and no snapshot taken from now on will see it.
+`xmax` committed. With no older snapshot open, it is also removable.
 
 A reader does not wait for a writer. Sessions A and B, in this order:
 
@@ -249,9 +249,8 @@ touching settings. Treat `VACUUM FULL` as a maintenance-window operation.
 
 ## Failure modes & operational cost
 
-- **A held-back horizon.** One session idle in a transaction that has written, or
-  holding a repeatable-read snapshot, keeps dead tuples in every table; tables
-  and indexes grow until it ends.
+- **A held-back horizon.** Dead tuples stay in every table while it lasts; see
+  [Long transactions](long-transactions.md).
 - **Autovacuum that cannot keep up.** On a large, write-heavy table, the default
   thresholds and throttling let dead tuples accumulate faster than they are
   removed. Watch `n_dead_tup` and `last_autovacuum` in `pg_stat_user_tables`.
@@ -271,6 +270,7 @@ bloat; and someone watching dead tuples, the horizon and wraparound age.
 Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings):
 
 - Every SQL block above, in order, with the outputs shown; the two-session blocks run with two psycopg 3.3.10 connections stepped in a fixed order.
+- `xmax` set by `SELECT … FOR UPDATE` and still set after the locker committed, and set after a `DELETE` was rolled back; the row stayed visible in both cases.
 - A reader did not wait for an uncommitted writer; a writer did not wait for an open repeatable-read reader.
 - The horizon held back for an unrelated table by a repeatable-read snapshot and by an idle read committed transaction that had updated a row; not by one that had only run a `SELECT`.
 - Plain `VACUUM` completed while another transaction held an uncommitted update on the table; `VACUUM FULL` waited for it, holding a queued `AccessExclusiveLock`, and a `SELECT` waited behind that.

@@ -46,7 +46,7 @@ anyone else ([Connection pooling](../performance/connection-pooling.md)).
 | Setting | What it bounds | When it fires, the client gets |
 |---|---|---|
 | `statement_timeout` | one statement's run time | `57014`; the statement is cancelled, and an enclosing transaction is aborted |
-| `lock_timeout` | one wait for a lock | `55P03`; the statement is cancelled |
+| `lock_timeout` | one wait for a lock | `55P03`; the statement is cancelled, and an enclosing transaction is aborted |
 | `idle_in_transaction_session_timeout` | time idle inside a transaction | `25P03` at its next statement; the session was terminated and its transaction rolled back |
 | `transaction_timeout` | a whole transaction, single statements included | `25P04`; the session is terminated |
 
@@ -230,8 +230,8 @@ state.
 
 **The case against.** The costs fall on everyone else: blocked writers, DDL queues,
 dead tuples in every table, a pool slot gone. And the transaction itself gets
-worse with age: under repeatable read or serializable, the longer it runs, the more
-likely it fails with `40001` and must redo all its work.
+worse with age: under repeatable read or serializable, the longer a transaction
+that writes runs, the more likely it fails with `40001` and must redo all its work.
 
 **The case for strict timeouts, and against.** A low
 `idle_in_transaction_session_timeout` and `statement_timeout` turn a forgotten
@@ -293,7 +293,7 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings), 
 
 - Every SQL block above, in order, with the outputs described; the `ALTER` and the `SELECT` behind it waited until A committed.
 - Horizon: no `backend_xid`/`backend_xmin` and nothing held for a read committed session idle after a `SELECT`; held by one idle after an `UPDATE` (`backend_xid`), by an open repeatable-read or serializable transaction and by a running read committed statement (`backend_xmin`); checked with `VACUUM (VERBOSE)` on an unrelated table.
-- Timeouts: `57014` then `25P02` inside a transaction; `55P03`; `25P03` at the next statement, with the update rolled back; `25P04` for an explicit transaction and for a single autocommit statement; all four defaults 0; settings applied per role and through libpq `options`.
+- Timeouts: `57014` then `25P02` inside a transaction; `55P03` (reviewer's Run 2: under `SET LOCAL lock_timeout = '300ms'` against a held row update, the next statement got `current transaction is aborted` and `COMMIT` reported `ROLLBACK`); `25P03` at the next statement, with the update rolled back; `25P04` for an explicit transaction and for a single autocommit statement; all four defaults 0; settings applied per role and through libpq `options`.
 - `pg_terminate_backend` (`57P01` at the client's next statement); `pg_cancel_backend` left an idle-in-transaction session as it was.
 - The pool configs: node-postgres 8.23.1 (TypeScript 7.0.2 `--strict`) and psycopg_pool 3.3.4 (`mypy --strict`); `SHOW` on a pooled connection returned the configured values.
 - The Find the bug and its fix, as described.

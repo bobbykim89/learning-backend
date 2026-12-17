@@ -39,18 +39,19 @@ In PostgreSQL:
 - **Read committed** (the default) takes a new snapshot per statement. An `UPDATE`
   that meets a row changed by an open transaction waits for it; if that one
   commits, the update re-checks its `WHERE` against the new version and applies to
-  it. So `SET x = x + 1` loses nothing; a value read earlier and written back does.
+  it, or skips the row if it no longer matches ([Locking and deadlocks](locking-and-deadlocks.md)).
+  So `SET x = x + 1` loses nothing; a value read earlier and written back does.
 - **Repeatable read** reads from one snapshot, taken at the first statement (not
   at `BEGIN`): snapshot isolation. Updating a row another transaction changed
   since then fails with SQLSTATE `40001`, "could not serialize access due to
-  concurrent update", after waiting if that transaction is still open. Write skew
-  passes, because the two transactions write different rows.
+  concurrent update". If that transaction is still open, the update waits, and
+  fails only if it commits. Write skew passes: the two write different rows.
 - **Serializable** adds Serializable Snapshot Isolation (SSI). PostgreSQL records
   what each transaction read as *predicate locks* (`SIReadLock` in `pg_locks`),
   which block no one. When reads and writes among concurrent transactions form a
-  pattern no serial order could produce, one fails with `40001`, "could not
-  serialize access due to read/write dependencies among transactions", at any
-  statement or at `COMMIT`.
+  pattern that could make the result non-serializable, one fails with `40001`,
+  "could not serialize access due to read/write dependencies among transactions",
+  at any statement or at `COMMIT`.
 
 **What a serialization failure means for the application.** The transaction has
 been rolled back. The docs: "It is important to retry the complete transaction,
@@ -61,9 +62,8 @@ have no effects outside the database (an email, an HTTP call), or each attempt
 repeats them. How many attempts, with what backoff, is
 [Phase 6 — Retries and backoff](../../06-async-and-distributed/retries-and-backoff.md).
 
-Across replicas and services, see [Phase 6 — Consistency
-models](../../06-async-and-distributed/consistency-models.md); snapshots and their
-cost to the database are [MVCC and `VACUUM`](mvcc-and-vacuum.md).
+Across replicas and services, see [Phase 6 — Consistency models](../../06-async-and-distributed/consistency-models.md);
+snapshots' cost to the database is [MVCC and `VACUUM`](mvcc-and-vacuum.md).
 
 ## Why it exists (what came before)
 
@@ -292,13 +292,13 @@ than failing.
 **The case for serializable.** Each transaction is written as if it ran alone, and
 the database fails whichever one breaks that illusion; read committed fixes depend
 on someone spotting every race. Write skew over a set of rows, or over rows not yet
-inserted (a seat count, "no overlapping bookings"), has no row to lock. The costs:
-every write path needs the retry owner, transactions must stay short so retries
-stay cheap, and some failures are false positives. On PostgreSQL 18.7, two
-transactions that read and updated different desks' rows failed with `40001` when
-the reads used a sequential scan (a relation-level predicate lock), failed again
-with an index whose matching entries shared a page, and passed only when the rows
-sat on different pages.
+inserted (a seat count, "no overlapping bookings"), has no existing row to lock
+unless you lock a parent row. The costs: every write path needs the retry owner,
+transactions must stay short so retries stay cheap, and some failures are false
+positives. On PostgreSQL 18.7, two transactions that read and updated different
+desks' rows failed with `40001` when the reads used a sequential scan (a
+relation-level predicate lock), failed again with an index whose matching entries
+shared a page, and passed only when the rows sat on different pages.
 
 Recommendation, given those cases: stay at read committed and close each
 read-decide-write race explicitly while such races are few and easy to find. Move
@@ -344,7 +344,7 @@ PostgreSQL merges them into coarser locks and failures rise, per the docs.
 Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings), with two psycopg 3.3.10 connections stepped in a fixed order:
 
 - No dirty read under read uncommitted; non-repeatable read and phantom under read committed, neither under repeatable read; its snapshot taken at the first statement.
-- The lost update (B's `UPDATE` waited for A's `COMMIT`); `40001` under repeatable read for the written-back value and the increment; the increment correct under read committed.
+- The lost update (B's `UPDATE` waited for A's `COMMIT`); `40001` under repeatable read for the written-back value and the increment, but when A rolled back instead, B's waiting update succeeded; the increment correct under read committed.
 - Write skew under read committed and repeatable read; `40001` under serializable at B's `COMMIT`, or at B's `UPDATE` once A had committed; `25P02` after it.
 - False positives (sequential scan, shared index page), none with rows on separate pages; `SIReadLock` in `pg_locks`; the deferrable read-only wait, after which it read the state from before the writer's commit.
 - Both retry helpers and `go_off_duty` (`mypy --strict`; node-postgres 8.23.1, TypeScript 7.0.2 `--strict`, Node 24); the Find the bug, its fix, and both `FOR UPDATE` variants under read committed.
