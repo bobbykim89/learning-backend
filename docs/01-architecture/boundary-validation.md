@@ -246,6 +246,7 @@ router.post("/invites", async (req, res, next) => {
 
 Either way, add one test that posts an un-normalised email and omits
 `expiresInDays`, and asserts what the service received.
+Which concerns belong in middleware at all is [Middleware pipelines](middleware-pipelines.md).
 
 </details>
 
