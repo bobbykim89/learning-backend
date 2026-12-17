@@ -31,3 +31,11 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 
 > `locking-and-deadlocks.md` covers lock modes, ordering and deadlocks; `optimistic-vs-pessimistic-locking.md` covers
 > choosing the strategy. See [Optimistic vs pessimistic concurrency control](optimistic-vs-pessimistic-locking.md).
+
+> `transaction-scope.md` covers keeping network calls out of the transaction; `transactional-outbox.md` covers publishing
+> reliably from it. See [Phase 6 — The dual-write problem and the transactional
+> outbox pattern](../../06-async-and-distributed/transactional-outbox.md).
+
+> `long-transactions.md` covers database-side timeouts and why a long transaction hurts the database; `timeouts-and-deadlines.md`
+> covers request deadlines and budgets across calls. See [Phase 7 — Timeouts everywhere; deadline propagation and
+> request budgets](../../07-reliability-and-operations/timeouts-and-deadlines.md).

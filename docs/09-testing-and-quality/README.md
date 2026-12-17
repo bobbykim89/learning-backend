@@ -28,3 +28,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > The first five topics here (test strategy through database testing) pair with Phase 1; see
 > [Phase 1 — Architecture](../01-architecture/README.md).
+
+> `test-doubles.md` covers fakes, stubs and mocks and how to write them; `repository-pattern.md` covers whether a repository earns
+> its cost, with testability as one argument. See [Phase 2 — The repository
+> pattern](../02-data/orms-and-access-layers/repository-pattern.md).

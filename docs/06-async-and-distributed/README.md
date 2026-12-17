@@ -50,3 +50,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `transactional-outbox.md` covers keeping two stores consistent with an outbox; `polyglot-persistence.md`
 > covers the cost of each added datastore. See [Phase 2 — Polyglot
 > persistence](../02-data/beyond-relational/polyglot-persistence.md).
+
+> `transactional-outbox.md` covers the outbox pattern for publishing reliably from a transaction; `transaction-scope.md` covers
+> keeping network calls out of it and where it begins and commits. See [Phase 2 — Transaction
+> scope](../02-data/transactions-and-concurrency/transaction-scope.md).

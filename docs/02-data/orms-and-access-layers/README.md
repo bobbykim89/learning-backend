@@ -26,3 +26,9 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > `raw-sql-safely.md` covers building SQL safely in code (parameters, typed builders); `injection.md` covers
 > the injection attack class across languages. See [Phase 3 —
 > Injection](../../03-security/application-vulnerabilities/injection.md).
+
+> `repository-pattern.md` covers whether a repository earns its cost, with testability as one argument; `test-doubles.md` covers
+> fakes, stubs and mocks and how to write them. See [Phase 9 — Test doubles](../../09-testing-and-quality/test-doubles.md).
+
+> `orm-landscape.md` covers choosing the ORM or query builder; `migration-tooling.md` covers choosing the migration tool, which is
+> often tied to that choice. See [Migration tooling](../schema-evolution/migration-tooling.md).
