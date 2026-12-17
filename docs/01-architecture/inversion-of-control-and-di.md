@@ -50,8 +50,8 @@ Three things DI is *not*:
 - **It is not the Dependency Inversion Principle.** That principle is about who
   owns an abstraction, and you can inject a concrete class without it. See
   [SOLID, pragmatically](solid-pragmatically.md).
-- **It is not an interface for every class.** Python and TypeScript both type
-  structurally, so a fake only has to match the shape; see
+- **It is not an interface for every class.** TypeScript interfaces and Python
+  `Protocol` classes are matched by shape, so a fake needs no base class; see
   [Composition over inheritance; protocols](composition-and-protocols.md).
 
 ## Why it exists (what came before)
