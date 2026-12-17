@@ -29,3 +29,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `logging-in-production.md` covers correlation, sampling, levels and cost at scale; why structure and the shape of a log line are
 > [Phase 0 — Structured logging from day one](../00-mental-models/structured-logging-basics.md).
+
+> `timeouts-and-deadlines.md` covers request deadlines and propagating budgets across calls; `long-transactions.md` covers
+> database-side timeouts and why a long transaction hurts the database. See [Phase 2 — Long transactions and why they're a
+> production hazard](../02-data/transactions-and-concurrency/long-transactions.md).

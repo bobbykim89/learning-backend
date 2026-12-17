@@ -23,6 +23,9 @@ Start here when you are facing a decision rather than studying a topic. Each ent
 - **B-tree, or GIN, GiST, BRIN or hash?** — [Other index types](02-data/performance/index-types.md), [B-tree indexes](02-data/performance/btree-indexes.md)
 - **Why is this query slow: the plan, the statistics, or something outside the query?** — [Reading EXPLAIN ANALYZE](02-data/performance/explain-analyze.md), [Query planner statistics](02-data/performance/query-planner-statistics.md), [Finding slow queries](02-data/performance/finding-slow-queries.md)
 - **How big should the connection pool be, and is an external pooler needed?** — [Connection pooling](02-data/performance/connection-pooling.md), [WSGI vs ASGI and Node clustering](00-mental-models/wsgi-asgi-and-clustering.md)
+- **ORM, query builder, or raw SQL?** — [The ORM landscape](02-data/orms-and-access-layers/orm-landscape.md), [What an ORM does](02-data/orms-and-access-layers/what-an-orm-does.md), [Raw SQL safely](02-data/orms-and-access-layers/raw-sql-safely.md)
+- **Lazy loading, a join, or a second batched query for related rows?** — [The N+1 problem](02-data/orms-and-access-layers/n-plus-one.md), [What an ORM does](02-data/orms-and-access-layers/what-an-orm-does.md), [GraphQL and DataLoader](05-api-design/graphql-basics.md), [Joins, window functions, CTEs](02-data/relational-fundamentals/sql-beyond-crud.md)
+- **Load whole entities, or select only the columns this caller needs?** — [Query result mapping](02-data/orms-and-access-layers/result-mapping-and-overfetching.md), [DTOs vs domain models vs DB rows](01-architecture/dtos-vs-domain-models.md), [Filtering and field selection](05-api-design/filtering-and-field-selection.md)
 
 ## Concurrency and runtimes
 
@@ -31,6 +34,11 @@ Start here when you are facing a decision rather than studying a topic. Each ent
 - **Is Node's single-threaded loop the right fit for this workload?** — [Node's execution model](00-mental-models/node-execution-model.md), [CPU-bound vs I/O-bound work](00-mental-models/cpu-bound-vs-io-bound.md)
 - **How many workers, and threads or processes per worker?** — [WSGI vs ASGI](00-mental-models/wsgi-asgi-and-clustering.md), [Connection pooling](02-data/performance/connection-pooling.md)
 - **This request does heavy work. Chunk it, offload it, or queue it?** — [Blocking the event loop](00-mental-models/blocking-the-event-loop.md), [Why async processing exists](06-async-and-distributed/why-async-processing.md), [Task queues in practice](06-async-and-distributed/task-queue-libraries.md)
+- **Does this operation need a transaction, and where does it begin and commit?** — [Transaction scope](02-data/transactions-and-concurrency/transaction-scope.md), [ACID, concretely](02-data/transactions-and-concurrency/acid.md), [Layered architecture](01-architecture/layered-architecture.md)
+- **Which isolation level does this transaction need, and who retries when it fails?** — [Isolation levels](02-data/transactions-and-concurrency/isolation-levels.md), [ACID, concretely](02-data/transactions-and-concurrency/acid.md), [Retries and backoff](06-async-and-distributed/retries-and-backoff.md)
+- **Version column or SELECT FOR UPDATE for this concurrent update?** — [Optimistic vs pessimistic locking](02-data/transactions-and-concurrency/optimistic-vs-pessimistic-locking.md), [Locking and deadlocks](02-data/transactions-and-concurrency/locking-and-deadlocks.md), [HTTP caching](04-caching-and-performance/http-caching.md)
+- **Can this transaction wait on a network call or a user?** — [Long transactions](02-data/transactions-and-concurrency/long-transactions.md), [Transaction scope](02-data/transactions-and-concurrency/transaction-scope.md), [The transactional outbox](06-async-and-distributed/transactional-outbox.md)
+- **Is autovacuum keeping up with this table, or does it need its own settings?** — [MVCC and vacuum](02-data/transactions-and-concurrency/mvcc-and-vacuum.md), [Long transactions](02-data/transactions-and-concurrency/long-transactions.md)
 
 ## Network and protocols
 
