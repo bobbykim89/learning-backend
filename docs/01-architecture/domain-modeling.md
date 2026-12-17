@@ -259,6 +259,9 @@ export class OrderLine {
   withQuantity(quantity: number): OrderLine {
     return new OrderLine(this.sku, quantity, this.unitPrice);
   }
+  subtotal(): Money {
+    return this.unitPrice.times(this.quantity);
+  }
 }
 
 // in Order
