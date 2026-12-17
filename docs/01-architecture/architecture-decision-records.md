@@ -191,9 +191,11 @@ for 40 minutes in February, all three services answered 401 to every customer. A
 fourth service, returns, launches next quarter.
 
 **Decision.** At login, accounts issues a JWT access token signed with RS256 and
-valid for 8 hours. Each service checks the signature and expiry locally, using
-the public key from accounts' JWKS endpoint, cached for 10 minutes. No service
-calls accounts per request. Logout deletes the token from the client.
+valid for 8 hours. Each service checks the signature, issuer, audience and expiry
+locally, using the public keys from accounts' JWKS endpoint. A service refreshes
+those keys every 10 minutes and keeps the last set it fetched if a refresh
+fails. No service calls accounts per request. Logout deletes the token from the
+client.
 
 **Options considered.**
 
@@ -205,8 +207,9 @@ calls accounts per request. Logout deletes the token from the client.
 
 **Consequences.**
 
-- Requests no longer depend on accounts being up. An accounts outage affects
-  only login and signup.
+- Requests with a valid token no longer depend on accounts being up. An
+  accounts outage affects login, signup, and any service instance that starts
+  while accounts is down, because it has no keys yet.
 - Accounts' traffic falls by about 30%.
 - Returns, and any later service, needs only the JWKS URL to authenticate
   requests.
@@ -226,10 +229,10 @@ the attacker's token, and neither does support disabling the account. Each
 token stays valid for up to 8 hours, in every service.
 
 The record looks balanced, and that is why the gap is easy to miss. It has a
-negative consequence (token size) and a revisit condition, so it seems
-complete. Both rejected
-options are judged only on availability, where the JWT wins. What sessions
-were better at, ending a session immediately and everywhere, appears nowhere.
+negative consequence (token size), an honest limit on the availability gain,
+and a revisit condition, so it seems complete. Both rejected options are judged
+only on availability, where the JWT wins. What sessions were better at, ending a
+session immediately and everywhere, appears nowhere.
 A year later, security asks how to kill a stolen token. This record reads as if
 nobody thought of it. The new team is back at Nygard's choice between blind
 acceptance and blind reversal. The 8 hours may well be right; the record gives
@@ -241,12 +244,13 @@ Fix: record the cost, why it was accepted, and what would reverse it:
 ```markdown
 **Consequences.**
 
-- (the four gains above)
+- (the four consequences above)
 - A token cannot be revoked before it expires. After logout, a password reset or
   a disabled account, existing tokens stay valid for up to 8 hours in every
-  service. Accepted: the API has no staff or admin actions, and in an emergency,
-  removing the signing key from JWKS logs everyone out within the 10-minute key
-  cache.
+  service. Accepted: the API has no staff or admin actions. In an emergency,
+  accounts switches to a new signing key and removes the old one from JWKS,
+  which logs everyone out within about 10 minutes, at each service's next
+  successful key refresh.
 - Rejected for now: a denylist of revoked token IDs checked by every service.
   It would put a shared store back on every request path.
 
@@ -345,8 +349,11 @@ Not checked:
   `Status:` line format, not any tool's.
 - Whether "Deprecated" as a status, distinct from "Superseded", is in Nygard's
   original post or a later convention.
-- The JWT details in the Find the bug (RS256, JWKS caching, key removal as a
-  global logout) are illustrative. Their correctness is Phase 3's.
+- The JWT details in the Find the bug (RS256, issuer and audience checks, a
+  JWKS refresh that keeps the last keys on failure, key removal as a global
+  logout) are illustrative, and their correctness is Phase 3's. Whether a given
+  JWT library's remote key set keeps its keys when a refresh fails was not
+  checked.
 
 Candidate for `practiced`: write the ADRs for this book's Phase 1 chapter build
 once it is built. Include at least one decision reversed during the build, as a
