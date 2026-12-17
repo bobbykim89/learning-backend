@@ -280,15 +280,20 @@ be atomic, so the transaction is as short as the operation and the network calls
 sit outside it. The cost is plumbing: every repository takes a transaction or is
 bound to one, and every use case must remember to open one.
 
-**Explicit versus implicit passing.** An explicit parameter makes a forgotten
-transaction a type error rather than a silent autocommit, at the price of an extra
-argument everywhere. An implicit context keeps signatures clean and makes nested
-use cases join automatically, at the price of behaviour that depends on where a
-function is called from.
+**Explicit versus implicit passing.** An explicit parameter puts the connection in
+every signature and at every call site, and forgetting to pass one is a type
+error. It does not prove a transaction is open: a `pg.ClientBase` or
+`psycopg.Connection` with no `BEGIN` type-checks and runs per statement. Only a
+transaction-only type, such as a wrapper that only `inTransaction` can create,
+would make that a type error. The price is an extra argument everywhere. An
+implicit context keeps signatures clean and makes nested use cases join
+automatically, at the price of behaviour that depends on where a function is
+called from.
 
 Recommendation, given those cases: one transaction per use case, begun and
 committed in the service layer, with the transaction passed explicitly to
-repositories; network calls before or after it, never inside.
+repositories so every call shows which connection it runs on; network calls before
+or after it, never inside.
 
 ### What would change the answer
 

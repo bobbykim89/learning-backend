@@ -247,9 +247,11 @@ Fix: re-read and recompute on every attempt.
 ```
 
 The same race then ended with both tags at version 3. This retry is right
-for a mechanical change that can be recomputed. When a person made the change
-against what they saw, recomputing silently would discard their judgement; report
-the conflict instead.
+for a mechanical change that can be recomputed. Retrying at once, with three
+attempts, suits background jobs that rarely touch the same article; where writers
+contend, add the jittered backoff from Failure modes below. When a person made the
+change against what they saw, recomputing silently would discard their judgement;
+report the conflict instead.
 
 </details>
 
