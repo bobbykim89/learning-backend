@@ -29,9 +29,9 @@ must provide "a fact about the key, the whole key, and nothing but the key".
 Boyce–Codd normal form (BCNF) tightens 3NF for tables with overlapping candidate
 keys. Fourth normal form deals with independent multi-valued facts kept in one
 table: an all-key table of (employee, skill, language) is already in BCNF, yet
-repeats every skill for every language. Fifth deals with a table that equals the
-join of three or more of its projections but not of any two (a join dependency),
-and splits it into them.
+repeats every skill for every language. Fifth deals with a join dependency that
+the candidate keys do not imply: a table equal to the join of three or more of
+its projections but not of any two, which it splits into them.
 
 A table that breaks these rules invites **update, insert and delete anomalies**:
 a fact changed in some of its copies, a fact that cannot be recorded until an
