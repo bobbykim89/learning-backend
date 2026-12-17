@@ -7,3 +7,6 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 - [IDOR / broken object-level authorization — the most common real-world API vuln](broken-object-level-authorization.md)
 - [Policy engines: OPA/Rego, Cedar, OpenFGA](policy-engines.md)
 - [Service-to-service auth: mTLS, signed JWTs, workload identity](service-to-service-auth.md)
+
+> `enforcement-points.md` covers where authorization specifically must be enforced; the pipeline mechanism and what belongs in it is
+> [Phase 1 — Middleware/interceptor pipelines](../../01-architecture/middleware-pipelines.md).

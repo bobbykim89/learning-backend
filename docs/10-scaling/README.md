@@ -29,3 +29,6 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `distributed-sql.md` covers databases that spread writes or storage across nodes to scale; hosting and
 > operating a single-primary relational database is `managed-databases.md` (Aurora appears in both, from these
 > two angles). See [Phase 8 — Managed relational databases](../08-infrastructure-and-delivery/managed-databases.md).
+
+> `monolith-to-services.md` covers coupling, team topology and transaction boundaries once splitting is on the table; the case against splitting early, and the signals that change it, is
+> [Phase 1 — When to split a service](../01-architecture/when-to-split-a-service.md).

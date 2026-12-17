@@ -29,3 +29,6 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `managed-databases.md` covers which backup and recovery features a managed offering includes and what they
 > cost; backup strategy and restore testing, whoever runs the database, is `backups.md`. See
 > [Phase 7 — Backups](../07-reliability-and-operations/backups.md).
+
+> `deployment-strategies.md` covers rollout mechanics (canary, blue/green); flags as a code-design tool, and their lifecycle, are
+> [Phase 1 — Feature flags as an architectural tool](../01-architecture/feature-flags.md).

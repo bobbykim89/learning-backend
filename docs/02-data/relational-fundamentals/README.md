@@ -22,3 +22,6 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > `when-not-relational.md`, see [When a relational DB is the wrong tool](../beyond-relational/when-not-relational.md).
 > How storage, WAL and the buffer pool deliver them is `database-internals.md`, see
 > [Phase 11 — Database internals](../../11-advanced/database-internals.md).
+
+> `keys-and-constraints.md` covers the invariants the database enforces whatever the application does; rejecting bad input at the edge is
+> [Phase 1 — Validation at the boundary](../../01-architecture/boundary-validation.md).

@@ -30,3 +30,6 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `python-async-internals.md` covers `asyncio` internals and structured concurrency; the model needed to write correct code is
 > [Phase 0 — Python's execution model](../00-mental-models/python-execution-model.md).
+
+> `rfcs-and-design-docs.md` covers proposing and reviewing a design before it is made; recording a decision after it is made is
+> [Phase 1 — Architecture Decision Records](../01-architecture/architecture-decision-records.md).

@@ -8,7 +8,7 @@ package manifests, no build step. Code examples live inline in `.md` files as
 fenced blocks.
 
 The root `README.md` is the curriculum: twelve phases (Phase 0–11) plus six
-capstone projects, 268 topic bullets, each scoped to one 30–90 minute study
+capstone projects, 269 topic bullets, each scoped to one 30–90 minute study
 session. The `docs/` tree mirrors that curriculum exactly.
 
 This is a principles book first, and a decision handbook afterwards. It is read
@@ -100,6 +100,8 @@ updated: YYYY-MM-DD
 
 ## Smallest example
 
+### Find the bug
+
 ## Tradeoffs & when it's wrong
 
 ### What would change the answer
@@ -113,6 +115,14 @@ updated: YYYY-MM-DD
 
 The `### What would change the answer` subsection is conditional: include it only
 if the topic bears on a decision, and delete the heading otherwise.
+
+The `Find the bug` subsection is conditional too: include it only where a
+realistic implementation can carry a subtle fault, and delete the heading
+otherwise. It goes last inside `## Smallest example`. It holds a realistic
+snippet with no comment, name or heading that points at the fault, followed by
+one `<details><summary>Answer</summary>` block that names the fault, explains why
+it is wrong, and shows the fix. The rule applies from Phase 1 onward; Phase 0
+predates it and is not retrofitted.
 
 `phase:` is the numbered phase folder — `02-data`, not `performance`. A topic inside a
 Phase 2 or Phase 3 subsection adds a second field naming that subfolder:
@@ -183,7 +193,8 @@ reasoning and the evidence — the decisions, the failures, and the numbers.
 phases are the way through it as a course.
 
 - Entries are grouped under `##` theme headings (Data stores and modeling,
-  Concurrency and runtimes, Network and protocols, API shape, Observability), not by phase, because
+  Concurrency and runtimes, Network and protocols, API shape, Observability,
+  Code structure and design), not by phase, because
   a decision routinely spans several phases.
 - Each entry is a decision phrased the way it arrives, as a question, followed by
   links to the topics that inform it.
@@ -266,6 +277,7 @@ understanding. Accordingly:
   implementation with a subtle fault in it and let it be found before naming it.
   Recognising a correct explanation is not the same skill as spotting a wrong
   implementation.
+  Topics carry this as a `Find the bug` subsection; see the topic template.
 - **Ask "what would change your answer?"** after any recommendation, so the
   conditions it depends on stay visible.
 - **Quiz with scenarios, not definitions,** and do not reveal the answer until

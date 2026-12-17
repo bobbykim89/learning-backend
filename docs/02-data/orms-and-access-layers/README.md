@@ -16,3 +16,9 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > `n-plus-one.md` is the problem and its ORM-level fixes. Why GraphQL resolvers cause it, and DataLoader, is
 > [Phase 5 — GraphQL](../../05-api-design/graphql-basics.md); N+1 as one item on a performance checklist is
 > [Phase 4 — Common wins](../../04-caching-and-performance/common-performance-wins.md).
+
+> `repository-pattern.md` covers whether the repository layer earns its cost over the ORM; the layers and the direction their dependencies point are
+> [Phase 1 — Layered architecture](../../01-architecture/layered-architecture.md).
+
+> `result-mapping-and-overfetching.md` covers mapping query results efficiently; why the three shapes stay separate is
+> [Phase 1 — DTOs vs domain models vs DB rows](../../01-architecture/dtos-vs-domain-models.md).

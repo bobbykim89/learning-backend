@@ -38,6 +38,9 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `http-semantics.md` covers what the HTTP spec means by safe and idempotent methods; making an unsafe method idempotent with keys is
 > [Phase 5 — Idempotency for unsafe methods](../05-api-design/api-idempotency.md).
 
+> `http-semantics.md` covers what each status code means in HTTP; classifying failures (client or server, retryable or terminal) and the problem-details body is
+> [Phase 1 — Error taxonomy for APIs](../01-architecture/api-error-taxonomy.md).
+
 ## Chapter build
 
 **Build:** One small HTTP server, written twice, once in Python (`asyncio`-based)
