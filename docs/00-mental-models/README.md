@@ -43,14 +43,15 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 **Build:** One small HTTP server, written twice, once in Python (`asyncio`-based)
 and once in Node. Each exposes a `/ping` endpoint that returns immediately and a
 `/work` endpoint that does about 200 ms of synchronous CPU work inline. In the Python
-server, make it a pure-Python loop, so that offloading to a thread does not fix it
-(see [Python's execution model](python-execution-model.md)); in Node, hashing in a
+server, make it a pure-Python loop (see
+[Python's execution model](python-execution-model.md)); in Node, hashing in a
 tight loop or parsing a large JSON string will do. Run each server as a
 single worker. Drive it with a load tool of your choice (`wrk`, `hey`, `autocannon`
 or `k6` are examples) at a fixed concurrency, with `/work` and `/ping` requests
 mixed. Record `/ping` latency percentiles, and record loop delay measured inside
-the process. Then fix the blocking in each runtime by offloading the work to a worker
-process (or, in Node, a worker thread), and measure again under the same load. Keep the load shape
+the process. Then fix the blocking in each runtime by offloading the work, and measure again
+under the same load. In Python, try a thread first and record the result, then try
+a process. Keep the load shape
 identical across all runs: 50 concurrent connections, 10% of requests to `/work`,
 60 seconds per run, plus a baseline run of pure `/ping` with no `/work` traffic.
 As an optional follow-up, run the unfixed server with several workers and fire at
@@ -69,7 +70,8 @@ on [WSGI vs ASGI and Node clustering](wsgi-asgi-and-clustering.md).
 
 **Done when:** For each runtime, Result holds three `/ping` p99 figures taken
 at the load shape above: the pure-`/ping` baseline, the before-fix run, and the
-after-fix run. The before-fix p99 is clearly worse than the baseline, and the
+after-fix run. For Python, also record the thread attempt and one sentence on why
+it did or did not help. The before-fix p99 is clearly worse than the baseline, and the
 after-fix p99 is within about 2x the baseline. Loop delay p99 from inside the
 process is recorded for the before and after runs. You have also stated, in one
 sentence per runtime, what the offload costs (memory, extra processes, or
