@@ -229,9 +229,21 @@ readable in the referencing table, so most queries need no join.
 
 Recommendation, given those cases: a check constraint for small, stable sets; a
 lookup table once values carry attributes or change without a deploy; an enum
-when the order of values matters and none will ever be removed. For the rest:
-`timestamptz` for instants, and `text` over `varchar(n)`, with a named
-`CHECK (char_length(…) <= n)` where a real limit exists.
+when the order of values matters and none will ever be removed. `timestamptz` for
+instants.
+
+**A length limit: the case for `varchar(n)`.** The limit sits in the type, where
+schema tools and ORMs read it, and widening it kept the table's file on
+PostgreSQL 18 (no rewrite, though it took an `ACCESS EXCLUSIVE` lock). **The case for `text` with
+a named `CHECK (char_length(…) <= n)`:** the error names the rule (`violates check
+constraint "articles_title_length"` against `value too long for type character
+varying(10)`), and no cast truncates silently. Its cost is change: dropping and
+re-adding the check held `ACCESS EXCLUSIVE` while it rechecked every row. Adding
+the new one `NOT VALID`, then running `VALIDATE CONSTRAINT`, splits that: the add
+skipped existing rows, and inserts and reads ran during the validation.
+Recommendation, given those cases: `varchar(n)` where the limit may grow and a
+generic error will do; `text` with a named check where code matches errors by
+constraint name, or the rule has a minimum too, which `varchar(n)` cannot express.
 
 ### What would change the answer
 
@@ -288,6 +300,7 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings):
 - JSONB duplicate keys and key order; each operator listed; `extract(day …)` following the session zone.
 - psycopg 3.3.10 and node-postgres 8.23.1 (Node 24) return types; node-postgres `date` under `TZ=Asia/Tokyo`.
 - The PostgreSQL 18 docs passages quoted (character, money and date/time types).
+- Length limits (fresh cluster): widening `varchar` under `AccessExclusiveLock` with no rewrite; drop and re-add of a check under `AccessExclusiveLock`; `NOT VALID` accepted over violating rows but rejected a violating insert; `VALIDATE CONSTRAINT` under `ShareUpdateExclusiveLock`, with another session's insert and select completing during it.
 
 Not checked:
 
