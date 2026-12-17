@@ -26,14 +26,15 @@ tools (Flyway, dbmate, sqitch and others) belong to no ORM.
 | A renamed column | drop and add | drop and add, with a data-loss warning and a confirmation | a question: create or rename; without a terminal, an error |
 | Data migrations | Python in the migration | edit the generated SQL (`--create-only`) | `generate --custom`: an empty SQL file |
 | Down migrations | `downgrade()` generated | none; `migrate diff` can script one | none |
-| Record of what ran | `alembic_version`: one row, the current revision | `_prisma_migrations`: a row per migration, with checksum, logs and status | `drizzle.__drizzle_migrations`: a row per migration, with hash and timestamp |
-| What it applies | the chain from the current revision to the head; two heads stop it until `alembic merge` | every migration not recorded, even one older than those applied | only migrations newer than the last applied; an older one is skipped silently |
-| An applied file edited later | not noticed | `deploy` ignores it; `dev` reports it | ignored |
+| Record of what ran | `alembic_version`: the current revision, one row per head | `_prisma_migrations`: a row per migration, with checksum, logs and status | `drizzle.__drizzle_migrations`: a row per migration, with hash and timestamp |
+| What it applies | the chain from the current revision to the head; with two heads `upgrade head` refuses, `upgrade heads` applies both | every migration not recorded, even one older than those applied | only migrations newer than the last applied; an older one is skipped silently |
+| An applied file edited later | ignored, no warning | `deploy` ignores it; `dev` reports it | ignored |
 | Transactions | one for the whole run; `autocommit_block()` steps outside it | none around a migration | one for all pending migrations |
 
 Beyond the ORM, two rows decide most choices. **The record** decides what happens
-when two branches each add a migration: Alembic refuses to guess, Prisma applies
-both, Drizzle Kit applies only the one with the later timestamp. **Transactions**
+when two branches each add a migration: Alembic's `upgrade head` refuses until the
+heads are merged, Prisma applies both, Drizzle Kit applies only the one with the
+later timestamp. **Transactions**
 decide whether a statement that must commit first (`CREATE INDEX CONCURRENTLY`, a
 `VALIDATE` after `NOT VALID`) can run inside the tool at all; see
 [Dangerous migrations](dangerous-migrations.md). And in every tool a generated
@@ -166,8 +167,7 @@ older than the last one applied was not applied, and `migrate` reported success.
 
 ### Find the bug
 
-Revision `0002` of a shop's Alembic history. It was written when the `Customer`
-model had `id`, `phone` and the new `phone_digits`, passed review, and ran in
+Revision `0002` of a shop's Alembic history. It passed review and ran in
 production.
 
 ```python
@@ -298,9 +298,9 @@ database outlives or is shared beyond one application.
   database itself, a hand-written SQL tool with types generated from the database.
 - **Do several applications or languages share the database?** Then a
   language-neutral SQL tool, not one tied to one application's ORM.
-- **Do many branches add migrations in parallel?** Then the record's rules matter:
-  Alembic stops on two heads until they are merged, Prisma applies older unapplied
-  migrations, and Drizzle Kit skips them, so add a CI check there.
+- **Do many branches add migrations in parallel?** Then prefer a tool that
+  surfaces the conflict (Alembic's two heads) or applies both (Prisma); with
+  Drizzle Kit, which skips the older one silently, add a CI check for it.
 - **Do you change large tables often?** Then the tool must let a statement run
   outside the migration's transaction: Alembic's `autocommit_block()`, or Prisma,
   which wraps none. With Drizzle Kit, run those steps outside the tool.
@@ -332,7 +332,7 @@ full history against, and review time for every generated draft.
 Checked in this session on PostgreSQL 18.7 (scratch cluster), with Alembic 1.20.1 (SQLAlchemy 2.1.10, psycopg 3.3.10, `mypy --strict`), Prisma 7.10.1 and Drizzle Kit 0.31.11 with drizzle-orm 0.45.4 (TypeScript 7.0.2 `--strict`, Node 24):
 
 - Every generated output above, produced by the tool; the failed and data-losing Alembic upgrades and downgrade; the hand-written renames in both directions; `alembic upgrade --sql` showing one `BEGIN`/`COMMIT` around the run.
-- Alembic: two heads refused by `upgrade head`, then `alembic merge`; `CREATE INDEX CONCURRENTLY` failing with `25001` and succeeding in `autocommit_block()`.
+- Alembic: two heads refused by `upgrade head`, applied by `upgrade heads` (two rows in `alembic_version`), and joined by `alembic merge`; an applied revision edited to add a column, then `upgrade heads`: nothing ran, no warning; `CREATE INDEX CONCURRENTLY` failing with `25001` and succeeding in `autocommit_block()`.
 - Prisma: the confirmation and non-interactive refusal of `migrate dev`; `CREATE INDEX CONCURRENTLY` applied; a failing second statement leaving the first applied, `P3018` then `P3009`, then `migrate resolve --rolled-back`; an older unapplied migration applied; an edited applied migration ignored by `deploy` and reported by `dev`; `migrate diff` scripting the rename's reverse as drop and add.
 - Drizzle Kit: the rename prompt, its TTY error, `generate` with an unreachable database, `--custom`; one transaction across pending migrations (a failure in the second rolled back the first); `25001` for `CONCURRENTLY`; the skipped older migration; an edited applied migration ignored.
 - The Find the bug, its fix, and the custom SQL migration, as described.

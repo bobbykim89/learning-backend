@@ -115,6 +115,7 @@ DROP TRIGGER users_sync_name ON users;
 DROP FUNCTION users_sync_name();
 ALTER TABLE users DROP COLUMN name;
 ALTER TABLE users ADD CONSTRAINT users_full_name_not_null NOT NULL full_name NOT VALID;
+-- In a later migration run, after the line above has committed:
 ALTER TABLE users VALIDATE CONSTRAINT users_full_name_not_null;
 ```
 
@@ -122,7 +123,8 @@ The `SELECT` returned both columns equal on all four rows: `Ana Souza`,
 `Ben Okafor-Hale`, `Cy Park`, `Dee Ito`. Whichever release wrote a row, the other
 release read the current value. After the contract, `full_name` was `NOT NULL` and
 `name` was gone. On a large table, every statement in the expand and contract
-steps is catalog-only except `VALIDATE`, which scans without blocking reads or
+steps is catalog-only except `VALIDATE`, which, run in its own transaction after
+the `NOT VALID` step has committed, scans without blocking reads or
 writes. On a 5,000,000-row table, `CREATE TRIGGER` held `SHARE ROW EXCLUSIVE` and
 `DROP TRIGGER` held `ACCESS EXCLUSIVE`, each for 1 ms; like any DDL they queue, so
 they need a `lock_timeout` too ([Dangerous migrations](dangerous-migrations.md)).
@@ -283,8 +285,9 @@ write cost.
   was written and then went stale; compare against the old value instead.
 - **The forgotten contract.** Old columns and sync triggers stay for years, every
   write pays for the trigger, and nobody remembers which column is current.
-- **Prepared statements across a type change.** Long-lived pooled connections keep
-  failing with `0A000` until they are replaced.
+- **Prepared statements across a type change.** With a driver that prepares
+  automatically (psycopg 3 here), pooled connections kept failing with `0A000`
+  until they were replaced.
 
 Running cost: two migrations and one to three deploys per change, double writes
 while the change is in flight, and a checklist of remaining steps that someone owns
@@ -301,6 +304,7 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster):
 
 Not checked:
 
+- `NOT NULL … NOT VALID` is new in PostgreSQL 18 per its release notes; no earlier version was run. Before 18, the equivalent is `CHECK (full_name IS NOT NULL) NOT VALID`, `VALIDATE`, then `SET NOT NULL`, which skips its scan (checked on 18.7 in Dangerous migrations).
 - The type-change and column-split sequences were not run; they follow the same pattern as the rename.
 - Other drivers' prepared-statement behaviour after a type change: node-postgres (documented to prepare only named queries), Prisma, and server-side poolers were not tried.
 - The history and attribution of the pattern are from memory.

@@ -52,16 +52,19 @@ loop in the runner or by running the deploy step again.
 | Change a type that rewrites | `ALTER COLUMN … TYPE` | a new column, filled and switched to ([Zero-downtime schema changes](zero-downtime-migrations.md)) |
 | Fill a column for every row | one `UPDATE` | batches ([Backfill strategies](backfill-strategies.md)) |
 
-A `NOT VALID` constraint is enforced for every row inserted or updated from the
-moment it is added; only the rows already there go unchecked until `VALIDATE`.
-`VALIDATE` scans under `SHARE UPDATE EXCLUSIVE`, so reads and writes continue.
+`NOT VALID` skips only the initial scan. From the moment it is added, a `CHECK`
+or `NOT NULL` constraint rejects any write that leaves a row violating it: an
+`UPDATE` of an unrelated column on an old violating row failed (`23514`,
+`23502`). A foreign key is checked only when the key changes. So fix violating
+rows before adding the constraint, or the application's updates to them fail.
+`VALIDATE` then scans under `SHARE UPDATE EXCLUSIVE`; reads and writes continue.
 
 `CONCURRENTLY` builds an index without blocking writes, at a price. It waits for
 every transaction that is writing to the table, and for every transaction holding a
 snapshot, whatever table it reads. It cannot run inside a transaction block
 (`25001`). If it fails, it leaves an invalid index behind that must be dropped.
 
-**Big backfills.** Most schema changes need an `UPDATE` of every row. As one
+**Big backfills.** Changes that reshape existing data need an `UPDATE` of every row. As one
 statement it locks every row until it commits, so a write to any of them waits for
 the whole statement, and it is a
 [long transaction](../transactions-and-concurrency/long-transactions.md). Batching
@@ -248,8 +251,9 @@ Reproduced under the same load: reads and writes each waited 0.23 s, the length
 of the scan. Two migration files applied by one `migrate` run did the same.
 
 Fix: ship the validation in a later deploy, so each step runs in its own `migrate`
-run and therefore its own transaction. Deploy 1 ships
-`0000_customer_id_not_null.sql`:
+run and therefore its own transaction. Each file is created with `drizzle-kit
+generate --custom`, which adds it to `meta/_journal.json` (a file missing from the
+journal is never applied). Deploy 1 ships `0000_customer_id_not_null.sql`:
 
 ```sql
 SET lock_timeout = '1s';--> statement-breakpoint
@@ -280,7 +284,7 @@ needs its own transaction, which fights tools that wrap a whole run in one, and
 each is another place to stop half-way.
 
 **The case for the safer forms.** The plain form's lock time grows with the table:
-the 8 s outage above was one `ADD COLUMN` on 5,000,000 rows. Migrations run during
+the 8 s outage above was one `ADD COLUMN` with a volatile default on 5,000,000 rows. Migrations run during
 deploys, often at busy hours, and one that takes the table down takes every
 request that touches it down too.
 
@@ -305,8 +309,8 @@ release, and for small tables whose scan you have measured.
   forms must be split across deploys or run outside that transaction. If each
   statement commits on its own, one migration can hold both steps.
 - **Are there long transactions on the table** (reports, sessions idle in a
-  transaction)? Then even catalog-only DDL needs a `lock_timeout`, and it may
-  never succeed until those are found and ended.
+  transaction)? Then find and end them before migrating, or every retry times out;
+  with none, the timeout-and-retry succeeds within a few attempts.
 - **Is downtime scheduled anyway?** Then the plain forms inside the window:
   atomic and fewer steps; outside one, the safer forms.
 
@@ -315,8 +319,8 @@ release, and for small tables whose scan you have measured.
 - **The queue outage.** Catalog-only DDL plus one idle transaction blocks the
   table. `pg_blocking_pids` on the waiting queries names the migration; the root
   is the oldest transaction on the table.
-- **An unexpected rewrite.** A volatile default or a type change rewrites under
-  `ACCESS EXCLUSIVE`. Compare `pg_class.relfilenode` before and after on a copy.
+- **An unexpected rewrite.** A volatile default, or a type change that alters the
+  stored format, rewrites under `ACCESS EXCLUSIVE`. Compare `relfilenode` on a copy.
 - **An invalid index.** A unique `CREATE INDEX CONCURRENTLY` over duplicate values
   failed with `23505` and left the index behind with `indisvalid = false`. Find
   these with `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid`,
@@ -337,10 +341,10 @@ someone watches `pg_stat_activity` and the error rate while they run.
 Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings), with load sessions in psycopg 3.3.10:
 
 - Every statement in the first block, in order, on 5,000,000 rows, with locks from `pg_locks`, durations, the longest read and write waits, and `relfilenode` before and after, as tabled; the debug messages of 6 and 11.
-- A `NOT VALID` `NOT NULL` constraint rejected new nulls (`23502`) before `VALIDATE`; after it, `customer_id` showed as not null. The `0A000` on the reading session. A rewrite gave the primary-key index a new `relfilenode`; `DROP COLUMN` left the heap at 444 MB.
+- Before `VALIDATE`, on old violating rows: an `UPDATE` of another column failed under `NOT NULL … NOT VALID` (`23502`) and `CHECK … NOT VALID` (`23514`), succeeded under a `NOT VALID` foreign key, which failed only when the key changed to a missing parent; new nulls failed with `23502`. After `VALIDATE`, `customer_id` showed as not null. The `0A000` on the reading session. A rewrite gave the primary-key index a new `relfilenode`; `DROP COLUMN` left the heap at 444 MB.
 - The queue block and both runners (psycopg 3.3.10 with `mypy --strict`; node-postgres 8.23.1 with TypeScript 7.0.2 `--strict`, Node 24), with a 3.5 s holder.
 - On 2,000,000 rows: `CREATE INDEX CONCURRENTLY` waited (`wait_event` `virtualxid`) for a repeatable-read transaction that had read only `customers`, and for an open transaction that had updated a row of `orders`; it did not wait for a read committed transaction idle after a `SELECT`, or for one that had written to `customers`. The invalid index after `23505`; `25001` inside a transaction block.
-- The Find the bug and its fix, with Drizzle Kit 0.31.11, drizzle-orm 0.45.4 and node-postgres 8.23.1, under load on 5,000,000 rows; the one-transaction run from `log_statement = all`.
+- The Find the bug and its fix (the fix re-run with both files made by `generate --custom`; a hand-added file absent from the journal was not applied), with Drizzle Kit 0.31.11, drizzle-orm 0.45.4 and node-postgres 8.23.1, under load on 5,000,000 rows; the one-transaction run from `log_statement = all`.
 
 Not checked:
 
