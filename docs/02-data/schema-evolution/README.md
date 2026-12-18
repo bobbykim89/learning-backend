@@ -29,3 +29,19 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 
 > `migration-tooling.md` covers choosing and using the migration tool; `database-testing.md` covers running migrations as part of a
 > test suite. See [Phase 9 — Database test strategy](../../09-testing-and-quality/database-testing.md).
+
+## Section build
+
+**Build:** Take a table of at least 2,000,000 rows that a load script reads and writes continuously, recording every error and the slowest request each second. Reuse the content schema from earlier builds if it exists. Ship three changes with the load running: a new required column with a value computed for existing rows, a rename of a column the running application uses, and a new constraint on existing data. Run the migrations from a CI job or a script that stands in for one.
+
+**Exercises:** [Migration tooling](migration-tooling.md), [Zero-downtime schema changes](zero-downtime-migrations.md), [Dangerous migrations](dangerous-migrations.md), [Backfill strategies](backfill-strategies.md), [Running migrations in CI/CD](migrations-in-cicd.md)
+
+**Done when:**
+
+- The load script records zero failed requests through all three changes, and the slowest request during each change is recorded.
+- One of the changes is first run the obvious way against a copy under the same load, and how long requests were blocked is recorded.
+- The backfill is killed partway, restarted, and finishes without redoing completed rows.
+- Old and new application versions run against the schema at the same time during the rename, and both pass a smoke test.
+- The last migration is rolled back, or rolled forward with a fix, from the job, and the note records which was chosen and why.
+
+**Result:** _Not built yet._
