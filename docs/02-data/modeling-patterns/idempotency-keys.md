@@ -87,33 +87,36 @@ The same interleaving with one change, each run from the start:
 ```sql
 INSERT INTO idempotency_keys (client_id, key, request_hash)
 VALUES (7, 'k2', sha256('{"sku": "B2", "quantity": 1}'::bytea))
-ON CONFLICT (client_id, key) DO NOTHING RETURNING claimed_at;  -- 1 row, committed; the owner keeps it
--- a retry: the same INSERT returns 0 rows at once, then
+ON CONFLICT (client_id, key) DO NOTHING RETURNING claimed_at::text AS lease \gset
+-- 1 row, committed; psql's \gset keeps the lease in :lease. A retry's INSERT: 0 rows at once, then
 SELECT request_hash = sha256('{"sku": "B2", "quantity": 1}'::bytea) AS same_request, response_code
 FROM idempotency_keys WHERE client_id = 7 AND key = 'k2';   -- t, null: in progress (f: key reused)
 -- if the owner died, a retry of the same request may take the key over:
 UPDATE idempotency_keys SET claimed_at = now() WHERE client_id = 7 AND key = 'k2'
   AND request_hash = sha256('{"sku": "B2", "quantity": 1}'::bytea)
   AND response_code IS NULL AND claimed_at < now() - interval '1 minute'
-RETURNING claimed_at;                         -- 0 rows now; 1 row once the claim is a minute old
+RETURNING claimed_at::text;                   -- 0 rows now; 1 row once the claim is a minute old
 -- whoever holds the claim: the work's writes and a fenced store, in one transaction
 BEGIN;
-INSERT INTO orders (client_id, sku, quantity) VALUES (7, 'B2', 1) RETURNING id;
-UPDATE idempotency_keys SET response_code = 201, response_body = jsonb_build_object('order_id', <id>)
-WHERE client_id = 7 AND key = 'k2' AND claimed_at = <the claimed_at it got>;   -- 0 rows: ROLLBACK
+INSERT INTO orders (client_id, sku, quantity) VALUES (7, 'B2', 1);
+UPDATE idempotency_keys SET response_code = 201, response_body = jsonb_build_object('order_id', currval('orders_id_seq'))
+WHERE client_id = 7 AND key = 'k2' AND claimed_at = :'lease';   -- 1 row here; 0 rows: ROLLBACK
 COMMIT;
 ```
 
 The draft's answer to "in progress" is a 409, and to a reused key a 422. The
 claim's `claimed_at` is a lease, the owner's right to finish, which a takeover
-ends by replacing it. Two sessions in this order, the owner's claim inserted two
-minutes old: the owner began and inserted order 1; a retry with another body
-took over 0 rows; one with the same body took over and committed order 2; the
-owner's fenced store updated 0 rows, it rolled back, and the key replays order 2.
-An owner that committed its order before the store left two orders. Of two racing
-takeovers, the second waited for the first's commit and updated 0 rows. What an
-owner did outside the database stays done. Expiry is a scheduled `DELETE … WHERE claimed_at <
-now() - interval '24 hours'`, with an index on `claimed_at` once the table is large.
+ends by replacing it. It travels as text: node-postgres turns a `timestamptz` into
+a JS `Date`, which keeps milliseconds, and a fence on that `Date` updated 0 rows
+for the rightful owner (psycopg keeps microseconds). Two sessions in this order,
+the owner's claim inserted two minutes old: the owner began and inserted order 1;
+a retry with another body took over 0 rows; one with the same body took over and
+committed order 2; the owner's fenced store updated 0 rows, it rolled back, and
+the key replays order 2. An owner that committed its order before the store left
+two orders. Of two racing takeovers, the second waited for the first's commit and
+updated 0 rows. What an owner did outside the database stays done. Expiry is a
+scheduled `DELETE … WHERE claimed_at < now() - interval '24 hours'`, with an index
+on `claimed_at` once the table is large.
 
 The one-transaction design in Python, with psycopg 3:
 
@@ -214,13 +217,13 @@ reordered, since the fingerprint hashes the bytes. The stored `order_id` is a
 number from Python and a string from TypeScript.
 
 **What "exactly once" can mean.** The writes in the key's transaction happen at
-most once per key, and retries within the retention period get the first
-response. Nothing else is covered. A handler variant that sent a confirmation
-email after inserting the order, then crashed before `COMMIT`: the retry sent a
-second, for order 1 (rolled back) and order 2. Sent after commit, the email is
-lost if the process dies in between. To send it at least once, and only for
-committed orders, write it to an outbox in the same transaction for a relay to send
-([Phase 6 — Transactional outbox](../../06-async-and-distributed/transactional-outbox.md),
+most once per key, and retries within the retention period get the first response.
+Nothing else is covered. A handler variant that sent a confirmation email after
+inserting the order, then crashed before `COMMIT`: the retry sent another, so the
+customer got one email for order 1, rolled back, and one for order 2. Sent after
+commit, the email is lost if the process dies in between. To send it at least
+once, and only for committed orders, write it to an outbox in the same transaction
+for a relay to send ([Phase 6 — Transactional outbox](../../06-async-and-distributed/transactional-outbox.md),
 [Phase 6 — Delivery semantics](../../06-async-and-distributed/delivery-semantics.md)).
 
 ### Find the bug
@@ -318,8 +321,7 @@ and downstream keys, when the request calls other systems.
 - **Does each operation create one row the client names** (an order reference)?
   Then a unique constraint on that row is the key; otherwise a key table.
 - **How long can a client keep retrying** (an offline mobile queue)? Retention must
-  outlast it, or a late retry is a new request. If clients retry for seconds, a
-  day of retention is generous.
+  outlast it, or a late retry is a new request; for retries over seconds, a day is generous.
 - **Should a retry of a failed request run again, or get the same error?** Again:
   let the key roll back with the failure. Same error: `SAVEPOINT` after the claim,
   `ROLLBACK TO SAVEPOINT` when the work fails, store the error, commit. A retry
@@ -328,8 +330,7 @@ and downstream keys, when the request calls other systems.
 ## Failure modes & operational cost
 
 - **Check, then insert**: duplicates under concurrent retries only (Find the bug).
-- **Keys not scoped to the client**: one client's key returns another's response,
-  a data leak.
+- **Keys not scoped to the client**: one client's key returns another's response, a data leak.
 - **No fingerprint** replays an unrelated response. **Hashing raw bytes**, the
   choice here, rejects a client that re-serializes the body between attempts;
   hashing a canonical form accepts it. Hashing per-attempt headers rejects all.
@@ -337,9 +338,8 @@ and downstream keys, when the request calls other systems.
 - **Leases** (the takeover age) too long strand keys; too short run slow requests twice.
 - **Expiry shorter than the retry window**: the late retry creates a second order.
 
-Running cost: a row per request with its response body, an insert and an update
-per request, a purge job and its index, and pool connections held by waiting
-retries.
+Running cost: a row per request with its response body, an insert and an update per
+request, a purge job and its index, and pool connections held by waiting retries.
 
 ## Open questions / to verify
 
@@ -347,7 +347,7 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings,
 read committed unless stated):
 
 - Every SQL block in order; the interleavings via psycopg 3.3.10, one connection per session: wait on `transactionid` then replay, rollback then claim, different body, repeatable read `40001`, `lock_timeout` `55P03`.
-- Claim-then-work: the retry's 0 rows and null response; the takeover at two minutes; two racing takeovers (one waited, then 0 rows); the business-key alternative (`INSERT 0 0`). Re-run on a second fresh cluster, two psycopg sessions in a fixed order: a different-body takeover (0 rows) and a same-body one; the owner's fenced store (0 rows), rollback, one order; with the owner's order committed first, two; with the owner storing first, the takeover waited, then 0 rows.
+- Claim-then-work: the retry's 0 rows and null response; the takeover at two minutes; two racing takeovers (one waited, then 0 rows); the business-key alternative (`INSERT 0 0`). Re-run on a second fresh cluster, two psycopg sessions in a fixed order: a different-body takeover (0 rows) and a same-body one; the owner's fenced store (0 rows), rollback, one order; with the owner's order committed first, two; with the owner storing first, the takeover waited, then 0 rows. Third fresh cluster: the claim-then-work block verbatim in psql (fenced store 1 row); in node-postgres 8.23.1, a fence on the returned `Date` updated 0 rows (stored `…44.573464-07`, got `…44.573Z`), the `::text` lease 1 row, and after a takeover the owner's 0 rows, one order; in psycopg, the `::text` lease the same.
 - The savepoint variant: a `quantity` of 0 failed the check, `ROLLBACK TO SAVEPOINT`, 422 stored and committed; the waiting retry's claim returned 0 rows and read the 422; no order.
 - `create_order` (`mypy --strict`, Python 3.13, psycopg_pool 3.3.4 for the concurrent test) and `createOrder` (TypeScript 7.0.2 `--strict`, Node 24, node-postgres 8.23.1): 20 concurrent calls, pools of 20 and 10; `KeyReused`; the sequential retry.
 - The Find the bug and its fix, counts as stated; without `ON CONFLICT`, up to 19 × `23505` per run; reordered JSON keys raising `KeyReused`.

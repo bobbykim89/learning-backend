@@ -23,16 +23,14 @@ vary per row without migrations.
 - **The value is rewritten whole.** Changing one field writes a new version of the
   entire value, and the WAL to go with it.
 - **Large values are stored out of line.** Once a row passes about 2 kB after
-  compression, PostgreSQL moves the value into the table's TOAST table in chunks
-  (TOAST: The Oversized-Attribute Storage Technique). Reading one field of such a
-  value read all of it here.
-- **No per-field statistics.** `ANALYZE` keeps statistics per column, so the
-  planner guesses at a condition on a field inside a document unless it is given
-  expression statistics.
-- **Constraints reach only part of it.** Top-level scalars can get a unique
-  index, a check, or a foreign key through a generated column. An element of a
-  nested array cannot hold a foreign key, and making it unique across rows takes
-  an exclusion constraint and an extension.
+  compression, the value moves in chunks into the table's TOAST table (The
+  Oversized-Attribute Storage Technique); reading one field of it read all of it here.
+- **No per-field statistics.** `ANALYZE` keeps statistics per column, so the planner
+  guesses at a condition on a document's field unless given expression statistics.
+- **Constraints reach only part of it.** Top-level scalars can get a unique index, a
+  check, or a foreign key through a generated column. An element of a nested array
+  cannot hold a foreign key, and making it unique across rows takes an exclusion
+  constraint and an extension.
 
 JSONB as a type, its operators and GIN indexing: [Data types that matter](../relational-fundamentals/data-types.md).
 Normalization: [Relational modeling](../relational-fundamentals/relational-modeling.md). N+1 and eager loading:
@@ -126,10 +124,11 @@ ROLLBACK;
 | `blocks.body`, one block | 8,123 | 127 | 3.2 ms |
 
 The first run after a checkpoint logs each page it touches in full (1,001
-full-page images for the 1,000 blocks); the second ran straight after, and its
-block updates were all HOT (the new version fitted on the same page). Whichever
-field changed, a document update wrote about 14.5 kB of WAL, a little more than
-the 13.2 kB value, and every replica and WAL archive receives it. The old chunks stay in the TOAST table until `VACUUM`
+full-page images for the 1,000 blocks); the second ran straight after, with those
+pages already logged, and its block updates were all HOT (the new version fitted
+on the same page). Whichever field changed, a document update wrote about 14.5 kB
+of WAL, a little more than the 13.2 kB value, and every replica and WAL archive
+receives it. The old chunks stay in the TOAST table until `VACUUM`
 ([MVCC and VACUUM](../transactions-and-concurrency/mvcc-and-vacuum.md)).
 
 The document is also the unit of locking. Two sessions at read committed,
@@ -158,9 +157,9 @@ index on `(doc->>'status')`, in place of the statistics object, gave the same
 4,950 after `ANALYZE`. Statistics fix the estimate, not the scan: the filter
 detoasted every document, about 22,500 buffers against 42 ([Planner statistics](../performance/query-planner-statistics.md)).
 
-**Reading a page.** Twenty articles with all their blocks, as a GraphQL list
-query asks for them. A second document table stands in for prose: each body
-becomes 38 six-character words from a vocabulary of 400, about the same length:
+**Reading a page.** Twenty articles with all their blocks, as a GraphQL list query
+asks for them. A second document table stands in for prose: each body becomes 38
+six-character words from a vocabulary of 400, about the same length:
 
 ```sql
 CREATE TABLE article_docs_prose AS
@@ -180,27 +179,31 @@ PREPARE blks(bigint[]) AS
 -- each page: EXECUTE docs('{1,251,501,…,4751}'), or arts(…) then blks(…)
 ```
 
-Timed from psycopg (prepared, `jsonb` fetched as text, median of 500 page loads
-after warm-up, two runs), on the Unix socket and through a 127.0.0.1 TCP proxy
-that held each server-to-client packet for a fixed delay, in ms:
+Timed with each document parsed, as a resolver needs it: node-postgres (one
+client, named statements, `jsonb` through `JSON.parse` by default) and psycopg
+(prepared, `jsonb` through `json.loads` by default). Median of 500 page loads
+after warm-up, two runs, on the Unix socket and through a 127.0.0.1 TCP proxy
+that held each server-to-client packet for a fixed delay; ms, Node / Python:
 
-| Page of 20 articles | Socket | Proxy, +0 | +1 ms | +5 ms | Buffers |
-|---|---|---|---|---|---|
-| Documents, hex (1 query) | 0.43 | 0.67–0.68 | 1.69–1.70 | 5.85–5.91 | 46 + 90 sending |
-| Documents, prose (1 query) | 0.70 | 0.94 | 1.96 | 6.05–6.09 | 46 + 60 sending |
-| Normalized (2 queries) | 0.62 | 0.89 | 3.03–3.04 | 11.28–11.29 | 46 + 111 |
-| Title only (`doc->>'title'`), hex | 0.15 | 0.24 | 1.32–1.33 | 5.41–5.42 | 136 |
-| Title only, prose | 0.42 | 0.51–0.52 | 1.59–1.60 | 5.76 | 106 |
-| `articles.title` only | 0.10 | 0.18–0.21 | 1.27–1.28 | 5.36 | 46 |
+| Page of 20 articles | Socket | +1 ms | +5 ms | Buffers |
+|---|---|---|---|---|
+| Documents, hex (1 query) | 0.43–0.44 / 1.02–1.03 | 1.68–1.71 / 2.32–2.37 | 5.82–5.84 / 6.52–6.55 | 46 + 90 sending |
+| Documents, prose (1 query) | 0.67–0.68 / 1.30–1.34 | 1.94–1.96 / 2.66–2.74 | 6.01–6.07 / 6.74–6.78 | 46 + 60 sending |
+| Normalized (2 queries) | 0.71 / 0.64 | 3.00–3.11 / 3.07–3.10 | 11.21–11.29 / 11.30–11.32 | 46 + 111 |
+| Title only (`doc->>'title'`), hex | 0.12 / 0.16 | 1.29 / 1.32–1.33 | 5.38 / 5.42 | 136 |
+| Title only, prose | 0.39–0.42 / 0.42 | 1.56–1.57 / 1.60 | 5.70–5.72 / 5.75–5.76 | 106 |
+| `articles.title` only | 0.07–0.10 / 0.10 | 1.25 / 1.26–1.27 | 5.32–5.34 / 5.34–5.35 | 46 |
 
-On the socket, prose documents lost to the two batched queries though they read
-fewer TOAST pages: `EXPLAIN SERIALIZE` put sending them at 0.57–0.65 ms against
-0.24–0.27 ms for hex, which points to decompression. A round trip is paid once
-by a document read and once per level by the batched one, so at +1 ms both
-document tables won; a third level (blocks → media) would add a third, by
-arithmetic, not measured. With blocks inserted position-first (each article's
-blocks on 40 pages), the blocks query read 860 buffers and the page took 1.15 ms
-on the socket. A hex document's title read all of it (136 buffers) to return 308
+On the socket the runtimes disagree. In Node, hex documents beat the two batched
+queries and prose documents about tied; in Python, `json.loads` on twenty documents
+cost more than the second query, and normalized won against both. Prose documents
+read fewer TOAST pages than hex yet took longer: `EXPLAIN SERIALIZE` put sending
+them at 0.57–0.65 ms against 0.24–0.27, which points to decompression. A document
+read pays one round trip and the batched read one per level, so at +1 ms documents
+won in both runtimes; a third level (blocks → media) would add a third, by
+arithmetic, not measured. With blocks inserted position-first (each article's blocks
+on 40 pages), the blocks query read 860 buffers and the page took 1.15 ms on the
+socket (psycopg). A hex document's title read all of it (136 buffers) to return 308
 bytes of ids and titles.
 
 **Constraints.** What can still be declared on a document:
@@ -264,10 +267,10 @@ With it, both documents were rejected, the two tested documents still were, and
 
 ## Tradeoffs & when it's wrong
 
-**The case for documents.** The structure is read whole, by key, in one query.
-Each level of nesting and each millisecond to the database add to the batched
-alternative and not to this: at 1 ms per round trip both document tables beat
-two batched queries. There is no loader code, no join fan-out, and the shape
+**The case for documents.** The structure is read whole, by key, in one query:
+one round trip, where the batched alternative pays one per level. At 1 ms per
+round trip, documents beat two batched queries in both runtimes, parsing
+included. There is no loader code, no join fan-out, and the shape
 matches what the API returns. Variable or sparse attributes need no migrations.
 
 **The case for normalized tables with batched reads.** Each part is a row: an
@@ -275,8 +278,8 @@ edit writes that row (237 bytes of WAL for a title, against 14.5 kB for an
 incompressible document and 7.5 kB for a prose one), two editors of different
 blocks do not wait for each other, filters use per-column statistics and indexes
 without detoasting, and partial reads cost what they return. Foreign keys cover
-every part. On a local socket, two batched queries beat documents that had to be
-decompressed. **Against:** a round trip per level, loader code, and two queries'
+every part. On the same host, two batched queries beat parsed documents in
+Python and tied with compressible ones in Node. **Against:** a round trip per level, loader code, and two queries'
 worth of mapping.
 
 **The hybrid.** Columns for what is filtered, sorted, joined or constrained
@@ -310,20 +313,20 @@ only for per-block attributes that vary by kind.
   pages)? Mostly subsets: columns or normalized tables, which read only what was
   asked (46 buffers against 106–136 here). Mostly whole documents: the next
   question decides.
-- **How many levels does a typical query nest, and how far away is the
-  database?** Two or more levels over a network (1 ms per round trip here):
-  documents, which pay one round trip where batching pays one per level. Same
-  host, and content that compresses: batched normalized reads (0.62 ms against
-  0.70 for prose documents). Content that does not compress: documents either way.
+- **How many levels does a typical query nest, and how far away is the database?**
+  Two or more levels over a network (1 ms per round trip here): documents in both
+  runtimes, one round trip against one per level. Same host: the runtime's JSON
+  parsing decides. Python: batched normalized reads (0.64 ms against 1.02 or more).
+  Node: documents that do not compress (0.43 against 0.71); compressible ones about
+  tie, so the write side decides.
 
 ## Failure modes & operational cost
 
 - **Write amplification.** A one-field edit to a large document writes the whole
-  value to the table, the WAL, replicas and backups, and leaves dead TOAST
-  chunks for `VACUUM`.
-- **Misestimated filters** on document fields, and filters that detoast every
-  row; fix the estimate with expression statistics, the scan with a column or
-  an index.
+  value to the table, the WAL, replicas and backups, and leaves dead TOAST chunks
+  for `VACUUM`.
+- **Misestimated filters** on document fields, and filters that detoast every row;
+  fix the estimate with expression statistics, the scan with a column or an index.
 - **Shape drift.** Old documents keep old shapes; nothing migrates them, and
   checks miss absent keys (Find the bug).
 - **Lost update** ([Isolation levels](../transactions-and-concurrency/isolation-levels.md))
@@ -331,12 +334,10 @@ only for per-block attributes that vary by kind.
   read article 8, changed blocks 3 and 20 in Python and wrote the document back;
   block 3's edit was gone. Edit in SQL, as `jsonb_set` above, or use a version
   check ([Optimistic vs pessimistic concurrency](../transactions-and-concurrency/optimistic-vs-pessimistic-locking.md)).
-- **Copies inside documents** (an author's name in every article) drift from
-  their source, like any denormalized copy.
+- **Copies inside documents** (an author's name in every article) drift from their source.
 
-Running cost: TOAST storage and its vacuuming, WAL volume proportional to document
-size times edit rate, and application-side validation for every shape rule the
-database cannot hold.
+Running cost: TOAST storage and its vacuuming, WAL volume proportional to document size
+times edit rate, and application-side validation for every shape rule the database cannot hold.
 
 ## Open questions / to verify
 
@@ -345,18 +346,17 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings,
 
 - Every SQL block in order with the outputs shown; the TOAST demo; the four updates' WAL, twice; the estimates before and after `CREATE STATISTICS`, and with an expression index instead; the Find the bug and its fix. Re-run on a second fresh cluster: the setup, the prose table and its title update's WAL (14,307 then 7,454 bytes per row), and the constraints block, each constraint tested with its own insert.
 - Two sessions at read committed (psycopg 3.3.10): `jsonb_set` on one document waited and kept both edits; `blocks` updates did not wait; read-modify-write lost an edit.
-- Page reads from psycopg 3.3.10, 2 × 500 timed loads per variant after 50 warm-up loads; the proxy was a Python script on 127.0.0.1 with `TCP_NODELAY`, delaying only server-to-client data; buffers and serialization from `EXPLAIN (ANALYZE, BUFFERS, SERIALIZE)`, second execution; the position-first layout.
+- Page reads on a third fresh cluster (blocks 1–5 re-run in order), documents parsed: node-postgres 8.23.1 (Node 24, TypeScript 7.0.2 `--strict`) and psycopg 3.3.10, 2 × 500 timed loads per variant after 50 warm-up loads; the proxy was a Python script on 127.0.0.1 with `TCP_NODELAY`, delaying only server-to-client data; buffers and serialization from `EXPLAIN (ANALYZE, BUFFERS, SERIALIZE)`, second execution; the position-first layout.
 
 Not checked:
 
 - Versions: `pg_column_toast_chunk_id` and `EXPLAIN (SERIALIZE)` arrived in PostgreSQL 17, statistics on expressions in 14, and virtual generated columns in 18, as I understand it. On 18.7, a generated column without `STORED` was virtual, and a foreign key on it was refused ("not supported").
 - `lz4` compression, and real prose: the stand-in repeats six-character strings, and English may compress better or worse.
 - Latency other than a fixed loopback delay (jitter, bandwidth, a real network), and any query nesting deeper than two levels; the third-level cost is arithmetic.
-- DataLoader itself: the timed code sent the two queries directly.
+- DataLoader itself, and resolver work beyond parsing: the timed code sent the two queries directly.
 - The history in "Why it exists".
 
-Candidate for `practiced`: one content API built both ways, with the WAL per edit
-and the page-read timings recorded.
+Candidate for `practiced`: one content API built both ways, recording WAL per edit and page reads.
 
 ## Sources
 
