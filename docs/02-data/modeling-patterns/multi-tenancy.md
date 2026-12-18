@@ -36,14 +36,12 @@ their owner's rights, so a view bypasses the policy if its owner would, unless i
 is created `WITH (security_invoker = true)`.
 
 **The tenant context.** A policy cannot see the application's user, so the
-application tells the database which tenant a unit of work belongs to, usually
-through a custom setting that the policy reads with `current_setting('app.tenant_id',
-true)`. The second argument, `missing_ok`, returns null instead of an error when
-the setting was never set. `set_config(name, value, is_local)` writes the setting:
-with `is_local` true it lasts until the current transaction ends (the same as `SET
-LOCAL`); with false, until the session ends or it is reset (the same as `SET`).
-`SET` takes no bind parameter, which is why drivers use `set_config`
-([Raw SQL, safely](../orms-and-access-layers/raw-sql-safely.md)).
+application names the tenant in a custom setting, which the policy reads with
+`current_setting('app.tenant_id', true)`; `missing_ok` (true) returns null instead
+of an error when it was never set. `set_config(name, value, is_local)` writes it:
+with `is_local` true until the transaction ends (as `SET LOCAL`), with false until
+the session ends or it is reset (as `SET`). `SET` takes no bind parameter, hence
+`set_config` from drivers ([Raw SQL, safely](../orms-and-access-layers/raw-sql-safely.md)).
 
 Where authorization is enforced in general (middleware, service layer, database)
 is [Phase 3 — Enforcement points](../../03-security/authorization/enforcement-points.md).
@@ -52,11 +50,10 @@ per-tenant isolation, fairness](../../10-scaling/tenant-isolation-and-fairness.m
 
 ## Why it exists (what came before)
 
-Hosted software was first installed once per customer, a database each. Software
-as a service made that copy the main cost, so tenants moved into shared tables and
-isolation into application code, as a `WHERE tenant_id = ?` every query had to
-remember. Row-level security moves the predicate into the database. This history
-is from memory.
+Hosted software was installed once per customer, a database each. Software as a
+service made that copy the main cost, so tenants moved into shared tables and
+isolation into a `WHERE tenant_id = ?` every query had to remember; RLS moves it
+into the database. This history is from memory.
 
 ## Smallest example
 
@@ -82,6 +79,8 @@ ALTER TABLE invoices ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON invoices
   USING      (tenant_id = nullif(current_setting('app.tenant_id', true), '')::bigint)
   WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::bigint);
+ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tenant_self ON tenants USING (id = nullif(current_setting('app.tenant_id', true), '')::bigint);
 GRANT SELECT, INSERT, UPDATE, DELETE ON invoices TO app;
 GRANT SELECT ON tenants TO app;
 GRANT SELECT ON invoices, tenants TO reporting;
@@ -127,6 +126,7 @@ Who bypasses the policy, before and after `FORCE`:
 SET ROLE owner;     SELECT row_security_active('invoices'), count(*) FROM invoices; RESET ROLE; -- f, 3
 SET ROLE reporting; SELECT row_security_active('invoices'), count(*) FROM invoices; RESET ROLE; -- f, 3
 SELECT row_security_active('invoices'), count(*) FROM invoices;                                -- f, 3 (superuser)
+ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
 ALTER TABLE invoices FORCE ROW LEVEL SECURITY;
 SET ROLE owner;     SELECT row_security_active('invoices'), count(*) FROM invoices; RESET ROLE; -- t, 0
 SET ROLE reporting; SELECT row_security_active('invoices'), count(*) FROM invoices; RESET ROLE; -- f, 3
@@ -165,7 +165,7 @@ without `FORCE`, and a table without RLS. Python, with psycopg 3:
 ```python
 import psycopg
 
-TENANT_TABLES = ["invoices"]
+TENANT_TABLES = ["tenants", "invoices"]
 
 
 def check_rls_applies(conn: psycopg.Connection) -> None:
@@ -183,7 +183,7 @@ TypeScript, with node-postgres:
 ```typescript
 import pg from "pg";
 
-const TENANT_TABLES = ["invoices"];
+const TENANT_TABLES = ["tenants", "invoices"];
 
 export async function checkRlsApplies(client: pg.ClientBase): Promise<void> {
   const { rows } = await client.query<{ who: string; t: string }>(
@@ -196,8 +196,10 @@ export async function checkRlsApplies(client: pg.ClientBase): Promise<void> {
 }
 ```
 
-Both passed as `app`, and refused `reporting` and the superuser. They refused
-`owner` while `FORCE` was off and passed it once `FORCE` was on.
+Both passed as `app`, refused `reporting` and the superuser, and refused `owner`
+until `FORCE` was on. They see only the current role: after `GRANT reporting TO
+app`, the check passed, and `SET ROLE reporting` then read all three invoices.
+Keep the service role out of every bypassing role.
 
 ### Find the bug
 
@@ -256,10 +258,9 @@ Fix: scope the setting to a transaction, and end the transaction on every path.
   }
 ```
 
-With it, both tenants got their own rows, and the plain `pool.query`, and each
-connection borrowed afterwards, saw none. As a second line of defence,
-psycopg_pool's `reset` callback can clean a connection on return: one that ran
-`RESET ALL` and committed left the next borrower with `''` and no rows.
+With it, both tenants got their own rows; the plain `pool.query`, and each
+connection borrowed afterwards, saw none. As a second defence, a psycopg_pool
+`reset` callback running `RESET ALL` and committing left the next borrower `''`.
 
 </details>
 
@@ -284,28 +285,28 @@ migrations, monitoring and upgrades × N, and a pool per database in every proce
 [Connection pooling](../performance/connection-pooling.md).
 
 **RLS, for and against.** For: the policy holds for every query as `app`,
-including ones written later and raw SQL. On 200,000 rows across 1,000 tenants
-with a unique index on `(tenant_id, number)`, its predicate became the index
-condition. Against: it protects only roles it applies to; views and definer
-functions need care; a missing tenant gives empty results, not an error; and every
-transaction must set the tenant. It backs up a `tenant_id` filter in application
-code; it does not replace it.
+including ones written later, and its predicate can use an index (Open questions).
+Against: it protects only roles it applies to; views and definer functions need
+care; a missing tenant gives empty reads and failed writes, not a clear error; and
+every transaction must set the tenant. Any code that can run SQL as `app` can also
+set `app.tenant_id`, so RLS catches a forgotten filter, not SQL injection
+([Raw SQL, safely](../orms-and-access-layers/raw-sql-safely.md)). It backs up a
+`tenant_id` filter in application code; it does not replace it.
 
 Recommendation, given those cases: a shared schema with `tenant_id` on every
-tenant-owned table, leading every index, enforced by RLS with `FORCE`. The
-service connects as a role that is neither the owner nor `BYPASSRLS`, checked at
-startup. The tenant is set per transaction. Give a database of its own to the few
-tenants whose contract, region or size requires it.
+tenant-owned table, leading every index, enforced by RLS with `FORCE`; a service
+role that is neither the owner nor `BYPASSRLS`, checked at startup; the tenant set
+per transaction. A database of its own for tenants whose contract, region or size
+requires it.
 
 ### What would change the answer
 
 - **Does a contract, regulator or customer require separate storage, its own
   keys, or a region?** Then those tenants get their own database, or server. If
   not, a shared schema carries them at the lowest cost.
-- **Are there thousands of tenants, most of them small?** Then a shared schema:
-  per-tenant schemas and databases multiply migrations and connections. With tens
-  of large tenants, or one tenant carrying much of the load, a database each
-  becomes affordable (fair sharing until then is Phase 10).
+- **Are there thousands of tenants, most of them small?** Then a shared schema,
+  as per-tenant schemas and databases multiply migrations and connections. With
+  tens of large tenants, or one carrying much of the load, a database each pays.
 - **Must one tenant be restored, exported or deleted alone, routinely?** Then a
   schema or a database per tenant makes it one command. In a shared schema it is
   a `DELETE` or `COPY` per table.
@@ -314,17 +315,19 @@ tenants whose contract, region or size requires it.
   needs a warehouse first. If rarely, separate databases lose little here.
 - **Do connections pass between tenants** (a shared pool, a transaction-mode
   pooler)? Then the tenant must be set per transaction. A connection pinned to one
-  tenant, as with a pool per tenant database, can hold it for the session.
+  tenant, as in a pool per tenant, can hold it for the session.
 
 ## Failure modes & operational cost
 
-- **A role that bypasses the policy.** The service connected as the owner (the
-  migration role), a superuser, or a `BYPASSRLS` role sees every tenant, with no
-  error. `FORCE` covers only the owner.
+- **A role that bypasses the policy.** Connected as the owner (without `FORCE`),
+  a superuser or a `BYPASSRLS` role, the service sees every tenant, with no error.
 - **Views and definer functions** created by a superuser, or by an owner without
   `FORCE` (a migration run as either), return every tenant.
-- **A missing tenant looks like an empty account**: "no invoices", not an error.
-  Assert in the application that the tenant is set.
+- **A missing tenant looks like an empty account**: assert that it is set.
+- **Data migrations under `FORCE`.** Logged in as `owner` with no tenant set,
+  `UPDATE invoices SET total = total * 2` reported `UPDATE 0`, with no error, and
+  an `INSERT` failed the policy. Run backfills as a `BYPASSRLS` role, or per tenant
+  with it set (`UPDATE 2` for tenant 1), and check row counts.
 - **Constraints see every tenant**, which the docs call a covert channel. With a
   globally unique `email` under this kind of policy, inserting tenant 1's address
   as tenant 2 failed with `duplicate key value violates unique constraint`: no key
@@ -337,11 +340,10 @@ role setup, and outside a shared schema, every operation times the tenant count.
 
 Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings):
 
-- Every SQL block in order, with the results shown; default deny and two permissive policies combining with `OR`.
+- Every SQL block in order, with the results shown; `app` reading no `tenants` row with no tenant set and only Acme with tenant 1; default deny and two permissive policies combining with `OR`.
 - Null versus `''` from `current_setting(…, true)`; both errors without `nullif` or `missing_ok`; `set_config('search_path', …, true)` reverting at commit; the duplicate-key error across tenants.
-- Index use by the policy predicate: 200,000 rows, 1,000 tenants, bitmap index scan on `(tenant_id, number)`.
-- The startup check, psycopg 3.3.10 (`mypy --strict`) and node-postgres 8.23.1 (TypeScript 7.0.2 `--strict`, Node 24), as four roles.
-- The Find the bug and its fix with node-postgres 8.23.1 `pg.Pool`; the same leak with psycopg_pool 3.3.4, and its `reset` callback.
+- Index use by the policy predicate: `big (tenant_id, number)` with `UNIQUE (tenant_id, number)`, filled by `INSERT … SELECT g % 1000, 'n' || g FROM generate_series(1, 200000) g`, the same policy, `ANALYZE`; as `app` with tenant 7, `count(*)` used a bitmap index scan on the unique index (200 rows).
+- psycopg 3.3.10 (`mypy --strict`), psycopg_pool 3.3.4, node-postgres 8.23.1 (TypeScript 7.0.2 `--strict`, Node 24), real logins: the startup check as four roles and as `app` granted `reporting`; the Find the bug, its fix, the same leak with psycopg_pool and its `reset` callback; `owner` under `FORCE` (`UPDATE 0`, failed `INSERT`, `UPDATE 2` with the tenant set).
 
 Not checked:
 

@@ -286,7 +286,8 @@ for reads, and a scheduled purge.
   readable until a purge finds it. If nothing requires erasure, keeping the row
   costs only storage. The obligation itself is Phase 3.
 - **Is "deleted" something users see and reverse** (archive a project, cancel an
-  order)? Then model it as a status with its own rules, not a soft delete.
+  order)? Then model it as a status with its own rules, not a soft delete. If it
+  is only an undo for mistakes, a soft delete or an archive covers it.
 
 ## Failure modes & operational cost
 

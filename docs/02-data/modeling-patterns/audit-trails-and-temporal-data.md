@@ -17,42 +17,39 @@ current. Two different times can be recorded:
   say at time *t*, and who changed them?"
 - **Valid time** ("application time"): when a fact is true in the world, such as a
   price from 1 January. The application sets it, it can lie in the future, and it
-  gets corrected. It answers "what was the price on 15 January?"
+  gets corrected. It answers "what was the price on 15 January?" The period is
+  part of the key: two prices for one product must not overlap.
 - **Bitemporal** data records both: "on 1 December, what did we believe the price
   for 15 January would be?" A correction closes the old row in transaction time
   instead of overwriting it.
 
 A **history table** has the tracked table's columns plus a period, one row per
-replaced version. It is written by a **trigger** on the tracked table, or by the
-**application** in the same transaction as each change. An **as-of query** reads
-the version whose period contains *t*: from the current table if it was already
-current then, otherwise from history.
-
-For valid time, the period is part of the key: two prices for one product must
-not overlap. PostgreSQL 18 declares that with `WITHOUT OVERLAPS`, and a `PERIOD`
-foreign key checks that a child's period is covered by its parents' periods.
+replaced version, written by a **trigger** or by the **application** in the same
+transaction as each change. An **as-of query** reads the version whose period
+contains *t*: from the current table if it was current then, else from history.
 
 Neighbours: [Soft deletes](soft-deletes.md) keep a row's last version only.
 Security audit logs (who accessed what, tamper resistance, retention) are
 [Phase 3 — Audit logging](../../03-security/data-protection-and-operations/audit-logging.md).
-An event log that *is* the source of truth, with current state derived from it,
-is [Phase 6 — Event sourcing](../../06-async-and-distributed/event-sourcing.md);
+An event log as the source of truth is [Phase 6 — Event sourcing](../../06-async-and-distributed/event-sourcing.md);
 here, history sits beside a current state that remains the source of truth.
 
 ## Why it exists (what came before)
 
-"What was it last March?" used to mean restoring a backup or reading logs.
-Finance, insurance and healthcare asked it routinely, and temporal-database
-research gave the vocabulary (Snodgrass's book is the practical summary). SQL:2011
-standardised period tables; PostgreSQL 18.7 rejected its `PERIOD FOR` and `WITH
-SYSTEM VERSIONING` syntax, so transaction time is still built by hand. This
-account, apart from what 18.7 did, is from memory.
+"What was it last March?" meant restoring a backup or reading logs. Finance and
+insurance asked it routinely; temporal-database research gave the vocabulary
+(Snodgrass's book), and SQL:2011 standardised period tables. This account is from
+memory; what PostgreSQL 18.7 supports is shown below.
 
 ## Smallest example
 
-PostgreSQL 18.7, one fresh database, run as a superuser that owns the tables. The
+PostgreSQL 18.7, one fresh database, run as a superuser that owns the tables; the
 service connects as `app`. The trigger runs as its owner (`SECURITY DEFINER`), so
-`app` can read the history but not write it:
+`app` can read history but not write it. Its `search_path` ends with `pg_temp`, as
+an unlisted temporary schema is searched first: without it, an `app` login's
+`CREATE TEMP TABLE prices_history (…)` took the trigger's next two rows, the real
+table none ([`CREATE FUNCTION` — writing `SECURITY DEFINER` functions
+safely](https://www.postgresql.org/docs/18/sql-createfunction.html#SQL-CREATEFUNCTION-SECURITY)):
 
 ```sql
 CREATE ROLE app LOGIN;
@@ -70,7 +67,7 @@ CREATE TABLE prices_history (
 );
 CREATE INDEX prices_history_product_id_idx ON prices_history (product_id);
 CREATE FUNCTION prices_versioning() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   ts timestamptz := clock_timestamp();
 BEGIN
@@ -122,18 +119,22 @@ What the runs showed:
   `SECURITY DEFINER` function, `current_user` was its owner (`postgres`), and
   `session_user` was `app`.
 - **`now()` breaks the history under concurrency.** `now()` is the transaction's
-  start time. With it in place of `clock_timestamp()`, a transaction that started
-  first, but updated a price after another had updated it and committed, failed
-  with `range lower bound must be less than or equal to range upper bound`: the
-  old version began after the updater's `now()`. Two sessions, read committed.
-- **Transaction time is not commit time.** Session 1 updated a price and held its
-  transaction open for a second; session 2 read the old price at a moment *t2* in
-  between. After session 1 committed, the as-of query for *t2* returned the new
-  price, which nobody could have read at *t2*.
+  start time. With it instead of `clock_timestamp()`, a transaction that started
+  first but updated a price after another had updated it and committed failed with
+  `range lower bound must be less than or equal to range upper bound`. Two sessions.
+- **`clock_timestamp()` has costs of its own.** Rows in one transaction get
+  different times. One transaction updated product 11 (100 to 101), then 50 ms
+  later product 12 (200 to 201 to 202); the as-of query for a moment between
+  returned 101 and 200, a state no reader saw. The 201 version, never visible,
+  sat in history with a period of about 0.2 ms; under `now()` it would be empty.
+- **Transaction time is not commit time.** Session 1 updated a price and stayed
+  open a second; session 2 read the old price at *t2* in between. After the
+  commit, the as-of query for *t2* returned the new price, which nobody read then.
 
-Valid time, with PostgreSQL 18's temporal keys. `WITHOUT OVERLAPS` on a `bigint`
-column failed with `data type bigint has no default operator class for access
-method "gist"` until `btree_gist` was installed:
+Valid time, with PostgreSQL 18's temporal keys: `WITHOUT OVERLAPS` in a key, and a
+`PERIOD` foreign key, which requires the child's period to be covered by its
+parents'. On a `bigint` column the key failed (`data type bigint has no default
+operator class for access method "gist"`) until `btree_gist` was installed:
 
 ```sql
 CREATE EXTENSION btree_gist;
@@ -159,9 +160,9 @@ DELETE FROM price_schedule WHERE product_id = 1 AND valid_during = '[2027-02-01,
 -- ERROR:  update or delete on table "price_schedule" violates foreign key constraint …
 ```
 
-The key refused an empty range. `UPDATE … FOR PORTION OF`, which would split a
-row to change part of its period, was a syntax error on 18.7, so splitting is the
-application's job.
+The key refused an empty range. On 18.7, `UPDATE … FOR PORTION OF` (which splits
+a row's period) and SQL:2011's `PERIOD FOR` and `WITH SYSTEM VERSIONING` were
+syntax errors: splitting periods and transaction time are built by hand.
 
 The service reads history with an as-of query. Python, with psycopg 3:
 
@@ -173,7 +174,7 @@ import psycopg
 AS_OF = """
 SELECT amount_cents, changed_by FROM prices WHERE product_id = %(id)s AND sys_from <= %(at)s
 UNION ALL
-SELECT amount_cents, changed_by FROM prices_history WHERE product_id = %(id)s AND sys_period @> %(at)s
+SELECT amount_cents, changed_by FROM prices_history WHERE product_id = %(id)s AND sys_period @> %(at)s::timestamptz
 """
 
 
@@ -251,32 +252,33 @@ then its `UPDATE` waits for the other transaction and overwrites its version. Th
 other call's version is never written to history, and the older one is written
 twice. One request at a time never shows it.
 
-Reproduced with node-postgres 8.23.1 at read committed: session A ran the same
-two statements, setting 700 for `alice`, and stayed open; the function, called
-with 800 for `bob`, waited (`transactionid`) at its `UPDATE`. After A committed,
-history read `500 seed, 500 seed`. With 20 concurrent calls on one region, nine
-runs kept between 2 and 10 distinct versions of 20; 20 sequential calls kept 20.
+Reproduced with node-postgres 8.23.1 at read committed, from a seed row `('eu',
+500, 'seed')` and a `pg.Pool` of `max: 21`: session A ran the same two statements,
+setting 700 for `alice`, and stayed open; the function, called with 800 for `bob`,
+waited (`transactionid`) at its `UPDATE`. After A committed, history read `500
+seed, 500 seed`. With 20 concurrent calls on one region, twelve runs kept between 1
+and 10 distinct versions of 20; 20 sequential calls kept 20.
 
 Fix: lock the row before copying it, so the copy sees any earlier change: right
 after `BEGIN`, run `SELECT 1 FROM shipping_rates WHERE region = $1 FOR UPDATE`.
-Or, on PostgreSQL 18, copy the old version from the `UPDATE` itself:
+Or, on PostgreSQL 18, copy the old version from the `UPDATE` itself, replacing
+the `INSERT … SELECT` and the `UPDATE` inside the transaction:
 
 ```typescript
-  const { rowCount } = await pool.query(
-    `WITH changed AS (
-       UPDATE shipping_rates SET amount_cents = $2, changed_by = $3 WHERE region = $1
-       RETURNING old.region, old.amount_cents, old.changed_by
-     )
-     INSERT INTO shipping_rates_history (region, amount_cents, changed_by) SELECT * FROM changed`,
-    [region, cents, userId],
-  );
-  if (rowCount !== 1) throw new Error(`no shipping rate for ${region}`);
+    const { rowCount } = await client.query(
+      `WITH changed AS (
+         UPDATE shipping_rates SET amount_cents = $2, changed_by = $3 WHERE region = $1
+         RETURNING old.region, old.amount_cents, old.changed_by
+       )
+       INSERT INTO shipping_rates_history (region, amount_cents, changed_by) SELECT * FROM changed`,
+      [region, cents, userId],
+    );
+    if (rowCount !== 1) throw new Error(`no shipping rate for ${region}`);
 ```
 
 Both fixes recorded `500 seed, 700 alice` in the interleaving, and 20 of 20
-versions in each of three concurrent runs. The trigger has no such gap, because
-`OLD` is the version the `UPDATE` replaced: 20 concurrent `UPDATE`s of one price,
-three runs, left 20 versions and no gaps between periods.
+versions in three concurrent runs each. The trigger has no such gap: `OLD` is the
+version the `UPDATE` replaced, and 20 concurrent `UPDATE`s (three runs) left 20.
 
 </details>
 
@@ -287,25 +289,24 @@ three runs, left 20 versions and no gaps between periods.
 access to history. **Against.** Logic hidden in the database that each migration
 must keep in step (a new column goes into both tables and the trigger), an extra
 insert per update, and it knows only what the transaction tells it, so user and
-reason must be passed in.
+reason must be passed in. Its timestamp is a choice between two failures: `now()`
+fails updates under concurrency; `clock_timestamp()` tears as-of reads.
 
 **Application-written history, for.** Visible, tested code, free to record intent
-("matched a competitor") and to write elsewhere. **Against.** Every write path
-must remember it, writes from outside the application are missed, and
-concurrent writes need the care shown in the exercise.
+("matched a competitor") and to write elsewhere. **Against.** Every write path must
+remember it, outside writes are missed, and concurrency needs the exercise's care.
 
 **Valid time and bitemporal, for and against.** Valid time keeps past and future
-facts in one table, with keys enforcing the shape on PostgreSQL 18; but every
-query and key carries a period, partial changes split rows by hand, and the keys
-are new. Bitemporal data alone answers "what did we know then about then", as
-audits, billing disputes and claims ask, at double the periods and query
-complexity.
+facts in one table, with keys enforcing the shape on PostgreSQL 18; but every query
+and key carries a period, partial changes split rows by hand, and the keys are new.
+Bitemporal data alone answers "what did we know then about then" (audits, billing
+disputes), at double the periods and query complexity.
 
 Recommendation, given those cases: transaction-time history by trigger for tables
 whose past matters (prices, permissions, balances), with the acting user passed
-per transaction and `clock_timestamp()`, not `now()`. Add valid time only where
-the domain has effective dates, and bitemporal data only where corrections must
-not erase what was believed before.
+per transaction and `clock_timestamp()`, accepting torn as-of reads over failed
+updates. Add valid time only where the domain has effective dates, and bitemporal
+data only where corrections must not erase what was believed before.
 
 ### What would change the answer
 
@@ -316,39 +317,40 @@ not erase what was believed before.
   (scheduled prices, backdated corrections)? Then valid time. If a change takes
   effect when it is saved, transaction time is enough.
 - **Must you answer what was known at a past date, after corrections?** Then
-  bitemporal. If only the corrected truth matters, valid time alone.
-- **Must failed or rolled-back attempts be on record?** Then a log written
-  outside the transaction (Phase 3): neither a trigger's nor the application's
-  history row survives a rollback. If only committed changes matter, a history
-  table is enough.
+  bitemporal; if only the corrected truth matters, valid time alone.
+- **Must failed or rolled-back attempts be on record?** Then a log written outside
+  the transaction (Phase 3), since no history row survives a rollback. If only
+  committed changes matter, a history table is enough.
 
 ## Failure modes & operational cost
 
 - **`now()` in a history trigger**: updates fail when an older transaction
   changes a row a newer one already changed.
+- **As-of results no reader saw**: transaction time is not commit time, and with
+  `clock_timestamp()` one transaction's rows are split across instants, and
+  intermediate versions appear. It reads the wall clock, so a backward clock step
+  could raise the `now()` error too (not reproduced).
 - **Schema drift**: a column added to the table but not to the history table and
   the trigger is not recorded.
 - **Unbounded growth**: a row per update; hot rows need retention or partitioning.
-- **As-of results no reader saw**: transaction time is not commit time.
 - **Deletes**: the last history row shows who made the deleted version, not who
   deleted it (checked), unless the trigger records the deleting user.
 
-Running cost: an extra insert per update, history storage, a trigger to keep in
-step with each migration, and periods in every as-of query.
+Running cost: an insert per update, history storage, a trigger kept in step with
+each migration, and periods in every as-of query.
 
 ## Open questions / to verify
 
 Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings):
 
-- Every SQL block in order, with the results shown; empty ranges refused; `FOR PORTION OF`, `PERIOD FOR` and `WITH SYSTEM VERSIONING` syntax errors.
-- Logged in as `app`: `current_user` and `session_user` inside the trigger; no history from rolled-back changes; a delete's history row.
-- Two sessions: the `now()` range error and its absence with `clock_timestamp()`; the as-of result no reader saw; 20 concurrent `UPDATE`s through the trigger, three runs.
-- `price_as_of` with psycopg 3.3.10 (`mypy --strict`) and `priceAsOf` with node-postgres 8.23.1 (TypeScript 7.0.2 `--strict`, Node 24); the Find the bug, both fixes, the interleaving and the concurrent runs.
+- Every SQL block in order; empty ranges refused; `FOR PORTION OF`, `PERIOD FOR` and `WITH SYSTEM VERSIONING` syntax errors. Logged in as `app`: `current_user` and `session_user` in the trigger; no history from rollbacks; a delete's history row; the temp-table shadowing, and none with `pg_temp` last.
+- Two sessions: the `now()` range error and its absence with `clock_timestamp()`; the as-of result no reader saw; the torn as-of read and the intermediate version; 20 concurrent `UPDATE`s through the trigger, three runs.
+- `price_as_of` with psycopg 3.3.10 (`mypy --strict`, aware and naive `datetime`) and `priceAsOf` with node-postgres 8.23.1 (TypeScript 7.0.2 `--strict`, Node 24); the Find the bug, both fixes inside its transaction, the interleaving and the concurrent runs.
 
 Not checked:
 
 - `WITHOUT OVERLAPS`, `PERIOD` foreign keys and `RETURNING old` are new in PostgreSQL 18, per its release notes; no earlier version was run, and their planner and locking costs were not measured.
-- Extensions that implement system versioning, and how they handle the `now()` problem.
+- Extensions that implement system versioning, and how they handle the `now()` problem; a backward wall-clock step under `clock_timestamp()`.
 - Storage growth and as-of query speed on a large history table.
 - The history of temporal databases and SQL:2011 is from memory.
 
