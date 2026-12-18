@@ -112,7 +112,7 @@ def store_document(owner_id: int, body: bytes, content_type: str) -> UUID:
     try:
         db.execute("INSERT INTO documents (id, owner_id, object_key, bytes, content_type)"
                    " VALUES (%s, %s, %s, %s, %s)", (doc_id, owner_id, key, len(body), content_type))
-    except Exception:
+    except psycopg.errors.IntegrityError:
         s3.delete_object(Bucket=BUCKET, Key=key)
         raise
     return doc_id
@@ -139,7 +139,9 @@ export async function storeDocument(ownerId: number, body: Uint8Array, contentTy
       `INSERT INTO documents (id, owner_id, object_key, bytes, content_type) VALUES ($1, $2, $3, $4, $5)`,
       [docId, ownerId, key, body.length, contentType]);
   } catch (err) {
-    await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
+    if (err instanceof pg.DatabaseError && err.code?.startsWith("23")) {
+      await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
+    }
     throw err;
   }
   return docId;
@@ -149,7 +151,9 @@ export async function storeDocument(ownerId: number, body: Uint8Array, contentTy
 In both runtimes a document was stored with matching size, type and `owner-id` metadata. For a missing
 owner the insert failed (`23503`) and the delete removed the object. That delete is a compensating
 action ([Phase 6 — Sagas](../../06-async-and-distributed/sagas-and-compensation.md)), and it can fail
-too.
+too. It runs only on a constraint violation (SQLSTATE class 23), an answer from PostgreSQL that the row
+was refused. Any other error, a lost connection above all, may come after the commit: the object stays,
+and reconciliation decides.
 
 **Reproduced failures.** Each case ran in a fixed order. MinIO was made unreachable with `docker pause`,
 and the harness's S3 client had a 2 s timeout and one attempt:
@@ -160,12 +164,15 @@ and the harness's S3 client had a 2 s timeout and one attempt:
 | Object first; MinIO unreachable | the `PUT` timed out; nothing written anywhere |
 | Object first; the insert failed (no such owner) | the compensating delete removed the object; nothing left |
 | Object first; the insert failed while MinIO was unreachable | an orphaned object, and `ReadTimeoutError` raised with the `ForeignKeyViolation` as its context |
+| Object first; the insert committed, and its reply was lost | a connection error (`OperationalError`; in node-postgres, "Connection terminated unexpectedly"), and both stores agree; deleting on any error left a dangling row |
 
-To force the last case: S1 held user 2 `FOR UPDATE`, and `store_document` stored its object and waited
-on the foreign-key check. MinIO was then paused, and S1 deleted user 2 and committed.
+To force the fourth case: S1 held user 2 `FOR UPDATE`, and `store_document` stored its object and waited
+on the foreign-key check. MinIO was then paused, and S1 deleted user 2 and committed. For the last, a
+proxy between client and server closed the connection once PostgreSQL had committed (its `ReadyForQuery`
+sent), without passing the reply on.
 
-Writing the object first turns each failure into an orphan, which no reader sees. Writing the row
-first can expose a broken row to readers.
+Writing the object first, and deleting it only when the row was refused, turns each failure into an
+orphan, which no reader sees. Writing the row first can expose a broken row to readers.
 
 **Detecting drift.** A reconciliation compared the keys listed under `documents/` with the rows, and
 found one dangling row and one orphan. On MinIO, listing 10,000 keys took 11 list requests and 0.86–0.92
@@ -277,7 +284,7 @@ Recommendation, given those cases: start with PostgreSQL alone. Add a store for 
 measured requirement fails there after tuning. Prefer a store that is derived and rebuildable, or
 managed. Object storage for file bytes is usually the first and cheapest addition. Feed derived stores
 from an outbox or CDC. Write a co-owning store's object before the row that points to it, under a new
-key per version, and never overwrite a key a row points to.
+key per version; delete it only when the row was refused, and never overwrite a key a row points to.
 
 ### What would change the answer
 
@@ -316,13 +323,14 @@ reconciliation jobs; and the development environment (1.04–1.08 GiB idle for O
 
 ## Open questions / to verify
 
-Checked in this session on PostgreSQL 18.7 (scratch cluster; the `pgvector/pgvector:pg18` container
-for the start-up table), MinIO (`bitnamilegacy/minio:2025.7.23-debian-12-r5`) and
+Checked in this session on PostgreSQL 18.7 (scratch cluster; the `pgvector/pgvector:pg18` container for
+the start-up table), MinIO (`bitnamilegacy/minio:2025.7.23-debian-12-r5`) and
 `opensearchproject/opensearch:3.10.1`, with Python 3.14.8, boto3 1.45.3, psycopg 3.3.10
 (`mypy --strict`), Node 24, @aws-sdk/client-s3 3.1193.0 and pg 8.23.1 (`tsc --strict`): the start-up
-table, twice; both snippets; the four failure orders as interleaved, and the reconciliation counts; the
-listing time; the Find the bug and its fix, in the lock-timeout run and the race. The sibling topics'
-figures are quoted from them, not re-run.
+table, twice; both snippets; the four failure orders as interleaved (re-run with the fixed Python),
+the lost reply in both runtimes, and the reconciliation counts; the listing time; the Find the bug and
+its fix, in the lock-timeout run and the race. The sibling topics' figures are quoted from them, not
+re-run.
 
 Not checked: production sizing of any store; `SKIP LOCKED` queues and `LISTEN/NOTIFY` (not run here);
 restoring PostgreSQL and a versioned bucket to one instant, and S3 Inventory for reconciling large

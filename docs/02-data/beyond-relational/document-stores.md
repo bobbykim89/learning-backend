@@ -52,15 +52,14 @@ users, 40 articles of 5 blocks and 142 comments, 25 of them on article `a1`. Acc
 
 | # | Access pattern | MongoDB | DynamoDB |
 |---|---|---|---|
-| 1 | An article with its first 20 comments | `articles` by `_id`; `comments` on index `{articleId: 1, createdAt: 1}` | one `Query`, `PK = ARTICLE#a1`, `Limit: 21` |
+| 1 | An article with its first 20 comments | `articles` by `_id`; `comments` on index `{articleId: 1, createdAt: 1}` | `Query` on `PK = ARTICLE#a1` until it has 21 items |
 | 2 | A user's articles, newest first | index `{"author._id": 1, publishedAt: -1}` | `GSI1PK = USER#u1`, `begins_with(GSI1SK, "ARTICLE#")`, descending |
 | 3 | A user's comments | index `{authorId: 1, createdAt: -1}` | `GSI1PK = USER#u1`, `begins_with(GSI1SK, "COMMENT#")` |
 | 4 | Add a comment and count it on the article | a transaction over two collections | `TransactWriteItems` over two items |
 
 The MongoDB article holds `title`, `author` (`_id` and a copied name), `blocks`, `tags`, `commentCount`
 and `publishedAt`; comments, which grow without bound, get their own collection. DynamoDB: one on-demand
-table, string keys `PK` and `SK`, and `GSI1` on `GSI1PK` and `GSI1SK` projecting all attributes. An
-article, a comment, and a user:
+table, string keys `PK` and `SK`, and `GSI1` on `GSI1PK` and `GSI1SK` projecting all attributes. Items:
 
 ```json
 { "PK": "ARTICLE#a1", "SK": "A", "title": "Article 1", "authorId": "u2", "authorName": "Ben",
@@ -73,8 +72,8 @@ article, a comment, and a user:
 
 `"A"` sorts before `"C#…"`, so the article leads its collection, and the prefix of `GSI1SK` tells
 patterns 2 and 3 apart. MongoDB's pattern 1 is a `find_one` by `_id` and a `find` on comments sorted by
-`createdAt`, limit 20: two round trips against one `Query`. Pattern 1 for DynamoDB and pattern 4 for
-both, in Python (pymongo, boto3):
+`createdAt`, limit 20: two round trips against usually one `Query`. Pattern 1 for DynamoDB and pattern 4
+for both, in Python (pymongo, boto3):
 
 ```python
 import os
@@ -103,7 +102,13 @@ def mongo_add_comment(article_id: str, user_id: str, body: str) -> None:
         session.with_transaction(work)
 
 def dynamo_article_page(article_id: str) -> dict[str, Any] | None:
-    items = table.query(KeyConditionExpression=Key("PK").eq(f"ARTICLE#{article_id}"), Limit=21)["Items"]
+    items: list[dict[str, Any]] = []
+    start: dict[str, Any] | None = {}
+    while start is not None and len(items) < 21:
+        out = table.query(KeyConditionExpression=Key("PK").eq(f"ARTICLE#{article_id}"),
+                          Limit=21 - len(items), **start)
+        items += out["Items"]
+        start = {"ExclusiveStartKey": out["LastEvaluatedKey"]} if "LastEvaluatedKey" in out else None
     if not items or items[0]["SK"] != "A":
         return None
     article: dict[str, Any] = dict(items[0], comments=items[1:])
@@ -145,11 +150,17 @@ export async function mongoAddComment(articleId: string, userId: string, body: s
 }
 
 export async function dynamoArticlePage(articleId: string): Promise<Record<string, any> | null> {
-  const out = await ddb.send(new QueryCommand({
-    TableName: "content", Limit: 21,
-    KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": `ARTICLE#${articleId}` },
-  }));
-  const [article, ...rest] = out.Items ?? [];
+  const items: Record<string, any>[] = [];
+  let startKey: Record<string, any> | undefined;
+  do {
+    const out = await ddb.send(new QueryCommand({
+      TableName: "content", Limit: 21 - items.length, ExclusiveStartKey: startKey,
+      KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": `ARTICLE#${articleId}` },
+    }));
+    items.push(...(out.Items ?? []));
+    startKey = out.LastEvaluatedKey;
+  } while (startKey !== undefined && items.length < 21);
+  const [article, ...rest] = items;
   return article?.SK === "A" ? { ...article, comments: rest } : null;
 }
 
@@ -166,9 +177,10 @@ export async function dynamoAddComment(articleId: string, userId: string, body: 
 }
 ```
 
-In both runtimes the page returned `a1` with 20 of its 25 comments (as did MongoDB's two queries), and a
-comment in each store raised both counts to 26. For a missing article nothing was written: MongoDB's
-transaction aborted, and DynamoDB's was cancelled (`ConditionalCheckFailed` on the update).
+In both runtimes the page returned `a1` with 20 of its 25 comments in one `Query` (as did MongoDB's two
+queries); an article of 380 KB with 40 KB comments took two, the first returning 18 items. A comment in
+each store raised both counts to 26. For a missing article nothing was written: MongoDB's transaction
+aborted, and DynamoDB's was cancelled (`ConditionalCheckFailed` on the update).
 
 **A question nobody planned for**: articles tagged `mongodb`, 10 of 40. MongoDB's `explain` showed
 `COLLSCAN` over 40 documents; after `createIndex({tags: 1})`, `IXSCAN` with 10 examined. DynamoDB Local
@@ -181,14 +193,13 @@ refused), so the usual design writes one more item per tag and article: `PK = TA
 and accepted one 100 bytes smaller. An article whose blocks pass 400 KB must be split over several
 items, or its body moved to [object storage](object-storage.md).
 
-**Editing one block of a large article.** On the replica set, `$set` on `blocks.3.body` of a
-201,637-byte document wrote a 359-byte oplog entry, a diff naming only that field; a replacement wrote
-201,931 bytes. Secondaries replay the oplog; whether storage rewrites the document on disk was not
-checked. On DynamoDB Local, `ReturnConsumedCapacity` gave 295 write units for one block of an item of
-about 300 KB, as for writing it whole (1 for a small item); the docs charge an `UpdateItem` on the
-larger of the before and after item sizes, "even if you update a subset of the item's attributes".
-PostgreSQL rewrites the whole `jsonb` value ([JSONB vs normalized
-columns](../modeling-patterns/jsonb-vs-normalized-columns.md)).
+**Editing one block of a large article.** On the replica set, `$set` on `blocks.3.body` of a 201,637-byte
+document wrote a 359-byte oplog entry, a diff naming only that field; a replacement wrote 201,931 bytes.
+Secondaries replay the oplog; whether storage rewrites the document on disk was not checked. On DynamoDB
+Local, `ReturnConsumedCapacity` gave 295 write units for one block of an item of about 300 KB, as for
+writing it whole (1 for a small item); the docs charge an `UpdateItem` on the larger of the before and
+after item sizes, "even if you update a subset of the item's attributes". PostgreSQL rewrites the whole
+`jsonb` value ([JSONB vs normalized columns](../modeling-patterns/jsonb-vs-normalized-columns.md)).
 
 **Transactions.** On DynamoDB Local, 100 `Put`s in one transaction succeeded; 101 were refused, as were
 two actions on one item. MongoDB refused a transaction on a standalone server. On the replica set, S1
@@ -201,8 +212,8 @@ ran `$inc` on article `a5` in a transaction; S2 did the same in another and fail
 and GSI reads always are: DynamoDB Local refused `ConsistentRead` on `GSI1`. An emulator shows no
 replication lag, so staleness rests on the docs. The MongoDB replica set reported read concern `local`
 and write concern `{w: "majority"}`, both implicit defaults; `{w: 1}` is acknowledged by the primary
-alone. A write not yet on a majority can be rolled back if its primary fails and another member is elected
-(`rs.stepDown()` first waits for a secondary to catch up). `local` reads can return such a write
+alone. A write not yet on a majority can be rolled back if its primary fails and another member is
+elected (`rs.stepDown()` first waits for a secondary to catch up). `local` reads can return such a write
 whatever its write concern; `majority` reads cannot (docs).
 
 ### Find the bug
@@ -232,8 +243,7 @@ on data read. Nothing fails: the job counts too few and reports correct counts a
 
 On DynamoDB Local 3.3.0, 300 comments of 1,000 bytes counted 300; 1,500 counted 935; 3,000 of 2,000
 bytes counted 495. The docs: "If the size of the `Query` result set is larger than 1 MB, `ScannedCount`
-and `Count` represent only a partial count of the total items." Fix: follow `LastEvaluatedKey` until it
-is absent.
+and `Count` represent only a partial count of the total items." Fix: follow `LastEvaluatedKey`.
 
 ```typescript
 export async function countComments(articleId: string): Promise<number> {
@@ -307,8 +317,8 @@ the fourth bullet below: measure MongoDB's per-field writes on its own disks bef
   DynamoDB Local); MongoDB replicates only the changed field (its oplog; storage not checked), the one
   point here in its favour. Rarely: whole-value writes cost little in all three.
 - **Can one article with its blocks pass 400 KB?** Yes: DynamoDB needs the blocks split into separate
-  items or objects, and pattern 1 becomes a paginated query, while MongoDB and PostgreSQL hold it whole.
-  No: all three hold it as one record, and DynamoDB stays an option.
+  items or objects, which pattern 1 then reads before the comments; MongoDB and PostgreSQL hold it
+  whole. No: all three hold it as one record, and DynamoDB stays an option.
 
 ## Failure modes & operational cost
 
@@ -316,12 +326,10 @@ the fourth bullet below: measure MongoDB's per-field writes on its own disks bef
 - **Unbounded nesting.** Embedded comments grow until the write fails, at 16 MiB or at 400 KB.
 - **Hot partitions.** One busy partition key hits the per-partition limit while the table idles (docs);
   write sharding spreads it over several keys.
-- **Stale index reads.** A write followed by a GSI query may miss it: "within a fraction of a second,
-  under normal conditions", longer in failures (docs).
-- **Rolled-back writes.** A MongoDB write not yet on a majority can vanish when a failed primary is
-  replaced, and default `local` reads may already have returned it (docs; [Phase 6 — Consistency
-  models](../../06-async-and-distributed/consistency-models.md)). The wait for `majority` writes was not
-  measured.
+- **Stale and vanished reads.** A GSI query may miss a fresh write ("within a fraction of a second,
+  under normal conditions", longer in failures; docs); a MongoDB write not yet on a majority can vanish
+  on failover after `local` reads returned it (docs; [Phase 6 — Consistency
+  models](../../06-async-and-distributed/consistency-models.md)).
 - **Driver conversions.** boto3 returns numbers as `Decimal` (the document client, JS `number`); pymongo
   returns naive `datetime`s unless `tz_aware=True`; BSON dates keep milliseconds (`.123456` s came back
   `.123000`). The code above writes ISO strings with milliseconds, so either runtime's sort keys agree.
@@ -329,16 +337,15 @@ the fourth bullet below: measure MongoDB's per-field writes on its own disks bef
 Running cost. MongoDB: a three-member replica set's backups, upgrades and monitoring, or a hosted
 service ([Phase 8 — Managed databases](../../08-infrastructure-and-delivery/managed-databases.md)).
 DynamoDB, billed per use: requests, storage, and each GSI's writes and storage; a transactional write
-costs twice the units of a standard one, and an `UpdateItem` is charged on the whole item (docs). Prices
-are not quoted here.
+costs twice the units of a standard one, and an `UpdateItem` is charged on the whole item (docs).
 
 ## Open questions / to verify
 
 Checked in this session, on `mongo:9.0.8` (single-node replica set; a standalone for one check),
 `amazon/dynamodb-local:3.3.0` (in memory), Python 3.14.8, pymongo 4.20.3, boto3 1.45.3, `mypy --strict`
 2.5.0, Node 24, mongodb 7.10.1, @aws-sdk 3.1193.0 and TypeScript 7.1.2 `--strict`: both snippets,
-type-checked and run, both reading `AWS_REGION` (boto3 raised `NoRegionError` with only that set, hence
-`region_name`); patterns 1 to 3; the conversions; the Find the bug and its fix at 300, 1,500 and 3,000
+type-checked and run, both reading `AWS_REGION` (boto3 ignored it, hence `region_name`); patterns 1 to
+3; the page loop at 380 KB; the conversions; the Find the bug and its fix at 300, 1,500 and 3,000
 comments; the `jsonb` limit on PostgreSQL 18.7; the tag query and tag items; the size and transaction
 limits; GSI `ConsistentRead`; MongoDB's defaults and the standalone error;
 `transactionLifetimeLimitSeconds` (60); the two sessions; the unique index and the sentinel item; the
@@ -351,19 +358,13 @@ catch-up, `local` against `majority` reads, `majority` as implicit default since
 arbiter layouts), unique indexes on sharded collections, and `with_transaction` retries.
 
 Not run: MongoDB sharding; `$lookup` to make pattern 1 one round trip; whether a MongoDB field update
-rewrites the whole document on disk; keeping tag items current on every write. Three members as the
-usual minimum replica set is from memory.
+rewrites the whole document on disk; keeping tag items current on every write; the wait for `majority`
+writes. Three members as the usual minimum replica set is from memory.
 
 ## Sources
 
-- [Amazon DynamoDB — NoSQL design for DynamoDB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-general-nosql-design.html)
-- [Amazon DynamoDB — Read consistency](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html); [Global secondary indexes](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GSI.html)
-- [Amazon DynamoDB — Constraints (item size, transactions, `Query` 1 MB)](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Constraints.html); [Counting items in `Query` results](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Query.Other.html)
-- [Amazon DynamoDB — Read and write operations (capacity per `UpdateItem` and transaction)](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/read-write-operations.html)
-- [Amazon DynamoDB — Partition key design](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html)
-- [MongoDB manual — Default read and write concerns](https://www.mongodb.com/docs/manual/reference/mongodb-defaults/)
-- [MongoDB manual — Rollbacks during replica set failover](https://www.mongodb.com/docs/manual/core/replica-set-rollbacks/); [`rs.stepDown()`](https://www.mongodb.com/docs/manual/reference/method/rs.stepDown/)
-- [MongoDB manual — Read concern "local"](https://www.mongodb.com/docs/manual/reference/read-concern-local/); ["majority"](https://www.mongodb.com/docs/manual/reference/read-concern-majority/)
-- [MongoDB manual — Unique indexes](https://www.mongodb.com/docs/manual/core/index-unique/); [Data modeling](https://www.mongodb.com/docs/manual/data-modeling/); [Transactions](https://www.mongodb.com/docs/manual/core/transactions/)
+- [Amazon DynamoDB — NoSQL design for DynamoDB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-general-nosql-design.html); [Read consistency](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html); [Global secondary indexes](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GSI.html)
+- [Amazon DynamoDB — Constraints (item size, transactions, `Query` 1 MB)](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Constraints.html); [Counting items in `Query` results](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Query.Other.html); [Read and write operations (capacity per `UpdateItem` and transaction)](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/read-write-operations.html); [Partition key design](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html)
+- [MongoDB manual — Default read and write concerns](https://www.mongodb.com/docs/manual/reference/mongodb-defaults/); [Read concern "local"](https://www.mongodb.com/docs/manual/reference/read-concern-local/); ["majority"](https://www.mongodb.com/docs/manual/reference/read-concern-majority/); [Rollbacks during replica set failover](https://www.mongodb.com/docs/manual/core/replica-set-rollbacks/); [`rs.stepDown()`](https://www.mongodb.com/docs/manual/reference/method/rs.stepDown/); [Unique indexes](https://www.mongodb.com/docs/manual/core/index-unique/); [Data modeling](https://www.mongodb.com/docs/manual/data-modeling/); [Transactions](https://www.mongodb.com/docs/manual/core/transactions/)
 - [DeCandia et al. — Dynamo: Amazon's highly available key-value store, SOSP 2007](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf)
 - Martin Kleppmann, *Designing Data-Intensive Applications*, chapter 2
