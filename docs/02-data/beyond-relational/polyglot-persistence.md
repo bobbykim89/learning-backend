@@ -25,21 +25,24 @@ On-call](../../07-reliability-and-operations/on-call-and-incidents.md)); and one
 request or retention rule must reach ([Phase 3 — PII
 handling](../../03-security/data-protection-and-operations/pii-and-data-classification.md)).
 
-**Consistency cost.** No transaction spans two stores. A change that must reach both is a *dual write*,
-and a failure between the two writes leaves the stores disagreeing. What repairs that depends on the
-role the new store plays:
+**Consistency cost**, meaning here that two stores agree with each other; what a reader of one store
+sees is the other sense, [Phase 6 — Consistency
+models](../../06-async-and-distributed/consistency-models.md). No transaction spans two stores. A
+change that must reach both is a *dual write*, and a failure between the two writes leaves the stores
+disagreeing. What repairs that depends on the role the new store plays:
 
-- **A derived store** holds a copy computed from the source of truth: a search index, a vector index, a
-  cache, a read model. Drift is repaired by rebuilding from the source, and readers see the copy lag
-  behind. Feeding it reliably is the [Phase 6 — transactional
+- **A derived store** holds a copy computed from the source of truth: a search engine's copy of the
+  text (an OpenSearch index), embeddings in a vector store, a cache, a read model. Drift is repaired by
+  rebuilding from the source, and readers see the copy lag behind. Feeding it reliably is the [Phase 6 — transactional
   outbox](../../06-async-and-distributed/transactional-outbox.md) or [Phase 6 — Change Data
   Capture](../../06-async-and-distributed/change-data-capture.md); this topic does not re-teach them.
 - **A co-owning store** holds data that nothing else has, such as file bytes, while PostgreSQL holds the
   reference. It cannot be rebuilt. A failure leaves an orphan (an object no row points to) or a dangling
   reference (a row pointing at nothing). Write ordering decides which, and reconciliation finds them.
 
-A request that needs both stores is up only when both are: two independent stores, each up 99.9% of the
-time, give at most 99.8% (arithmetic, not measured).
+A request that needs both stores is up only when both are: two stores each up 99.9% of the time give about
+99.8% (0.999 × 0.999) if their failures are independent, and between 99.8% and 99.9% if they are
+correlated (arithmetic, not measured).
 
 ## Why it exists (what came before)
 
@@ -59,7 +62,7 @@ Memory is `docker stats` after 60 s idle:
 |---|---|---|---|
 | PostgreSQL 18.7 (`pgvector/pgvector:pg18`), `initdb` included | 690 | 1.29–1.33 s | 30.7–31.2 MiB |
 | MinIO 2025-07-23 (`bitnamilegacy/minio`) | 399 | 0.54–0.64 s | 85.2–90.9 MiB |
-| OpenSearch 3.10.1 (single node, 512 MB heap) | 2,885 | 13.4 s both runs | 1.04–1.08 GiB |
+| OpenSearch 3.10.1 (single node, 512 MiB heap) | 2,885 | 13.4 s both runs | 1.04–1.08 GiB |
 
 Every developer machine and CI job that runs the system pays this. Production sizing is a separate
 question, and was not measured.
@@ -240,6 +243,8 @@ The fix has costs:
 - A reader that fetched the old key just before the delete can get a 404, as can a CDN or a cached URL.
   Delaying the delete, through a lifecycle rule or the sweeper, closes that window.
 - Each replacement is one more request.
+- If the final delete fails, the function raises although the replacement committed, and the old
+  object is orphaned: catch and log that error, and leave the object to the sweeper.
 
 </details>
 
@@ -262,7 +267,7 @@ and `LISTEN/NOTIFY` stretch it further. Each store not added saves all of the op
 - OpenSearch answered a common word in 3.1 ms where PostgreSQL took 55.8 ms, at 21,300 matches, with
   BM25 ranking and typo tolerance;
 - under a tenant filter it kept recall at 1.000 where pgvector's default plan gave 0.623–0.636;
-- object storage kept 107 MB of WAL per 100 MiB of files out of the database.
+- object storage kept 107 MiB of WAL per 100 MiB of files out of the database.
 
 A separate store also takes its load off the primary and scales on its own. A managed service (S3,
 DynamoDB) removes servers, patches and capacity planning from the team's work. What remains is the
@@ -271,16 +276,18 @@ consistency cost and its bill.
 Recommendation, given those cases: start with PostgreSQL alone. Add a store for one dataset when a
 measured requirement fails there after tuning. Prefer a store that is derived and rebuildable, or
 managed. Object storage for file bytes is usually the first and cheapest addition. Feed derived stores
-from an outbox or CDC, and write a co-owning store's object before the row that points to it.
+from an outbox or CDC. Write a co-owning store's object before the row that points to it, under a new
+key per version, and never overwrite a key a row points to.
 
 ### What would change the answer
 
 - **Has a requirement been measured failing in PostgreSQL after tuning?** That means ranking users
   judge, latency at your match counts, filtered recall, write rate or file volume. Yes: a dedicated
   store for that dataset. A projection, a feature list or "the right tool" is not a measurement: stay.
-- **Can the new store be rebuilt from PostgreSQL?** Yes (search, vectors, caches): the cost is a
-  pipeline, lag and rebuild time. No (file bytes, an event log kept only there): it also needs its own
-  backups, a restore that lines up with the database's, and reconciliation.
+- **Can the new store be rebuilt from PostgreSQL?** Yes (search, vectors, caches): a lower bar to add;
+  the cost is a pipeline, lag and rebuild time. No (file bytes, an event log kept only there): a higher
+  bar, since it also needs its own backups, a restore that lines up with the database's, and
+  reconciliation.
 - **Is it a managed service with no servers to run?** Yes: the operating cost becomes limits and bills,
   and the consistency cost stays. Self-hosted: add upgrades, capacity and on-call knowledge, or do not
   add it.
@@ -293,15 +300,15 @@ from an outbox or CDC, and write a co-owning store's object before the row that 
 ## Failure modes & operational cost
 
 - **Half-done dual writes.** A row pointing at nothing, or an object nothing points to (reproduced
-  above). A search index with the old title ([Full-text search](full-text-search.md)).
+  above). A search engine's copy with the old title ([Full-text search](full-text-search.md)).
 - **Silent drift.** Nothing compares the stores, so the disagreement surfaces as a user's bug report.
   Run the reconciliation on a schedule, and alert on its counts.
 - **Restores that do not line up.** PostgreSQL restored to 10:00 next to a bucket as of now refers to
-  objects deleted since then, unless bucket versioning keeps them (docs). Rebuild derived stores after
-  any restore.
+  objects deleted since then, unless bucket versioning keeps them (docs), and objects created after
+  10:00 become orphans. Rebuild derived stores after any restore.
 - **Outages compound.** A request that touches three stores fails when any of the three does.
-- **Deletion misses a store.** A user's data is erased from PostgreSQL but not from the search index,
-  the bucket or the backups.
+- **Deletion misses a store.** A user's data is erased from PostgreSQL but not from the search engine's
+  copy, the bucket or the backups.
 - **Skills decay.** The store nobody has touched for a year is the one whose restore fails when needed.
 
 Running cost: everything in "What it is", for each store; the sync pipelines and their monitoring; the

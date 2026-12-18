@@ -45,29 +45,28 @@ handling](../../05-api-design/file-uploads-and-downloads.md).
 **Storage classes and lifecycle.** A storage class trades storage price against retrieval fee, delay
 and a minimum billed duration. From the S3 User Guide, read 2026-12-18:
 
-| Class | Read | Minimum duration | Minimum billed size |
+| Class | Read | Minimum duration | Minimum billed size, or per-object overhead |
 |---|---|---|---|
 | Standard | milliseconds | none | none |
 | Standard-IA; One Zone-IA (one zone) | milliseconds, per-GB retrieval fee | 30 days | 128 KB |
 | Intelligent-Tiering | tier moves by access; fee per monitored object | none | under 128 KB stays frequent |
 | Glacier Instant Retrieval | milliseconds, retrieval fee | 90 days | 128 KB |
-| Glacier Flexible Retrieval | restore first: 1–5 min expedited, 3–5 h, 5–12 h bulk | 90 days | 40 KB metadata added |
-| Glacier Deep Archive | restore first: within 12 h, 48 h bulk | 180 days | 40 KB metadata added |
+| Glacier Flexible Retrieval | restore first: 1–5 min expedited, 3–5 h, 5–12 h bulk | 90 days | overhead: 40 KB per object (8 KB at Standard rates) |
+| Glacier Deep Archive | restore first: within 12 h, 48 h bulk | 180 days | overhead: 40 KB per object (8 KB at Standard rates) |
 
 An object deleted, overwritten or transitioned before its minimum duration is charged for the rest of
 it. Lifecycle rules, per prefix or tag, transition objects after N days or expire current or noncurrent
-versions; S3 applies them asynchronously and by default skips objects under 128 KB (docs). Where the
+versions; S3 applies them asynchronously and by default does not transition objects under 128 KB,
+which a size filter can override (docs). Where the
 money goes is [Phase 8 — Cost engineering](../../08-infrastructure-and-delivery/cost-engineering.md); no
 prices here. MinIO accepted an `Expiration` rule but refused transitions to `GLACIER` or `STANDARD_IA`,
 and objects written as `STANDARD_IA` (`InvalidStorageClass`).
 
 ## Why it exists (what came before)
 
-Files on an application server's disk die with the server, and a shared network file system couples the
-machines that mount it. Amazon S3 (2006) put storage behind HTTP, billed per gigabyte and per request.
-Until December 2020 it was eventually consistent for overwrites, deletes and listings, which is why
-older code waits and retries after writing. Its API became the common one (MinIO, Ceph's RADOS Gateway,
-Cloudflare R2). This history is from memory.
+Files on a server's disk die with it; a shared file system couples the machines. S3 (2006) put storage
+behind HTTP, billed per gigabyte and request; until December 2020 overwrites and listings were eventually
+consistent, hence older code that waits after writing. From memory.
 
 ## Smallest example
 
@@ -158,12 +157,15 @@ Python threads appending 25 entries each (two runs), a plain read-modify-write k
 200; `update_json` (`attempts=100`) kept 200, after 257 and 279 attempts. Eight concurrent `If-None-Match`
 writes to a new key, 20 times: one succeeded each time, seven got 412, and the winner's body stayed.
 
-**Where MinIO and the S3 docs disagree:** `If-Match` on a missing key created the object (S3: 404); a
-`RenameObject` call returned 200, wrote an empty object at the new key and left the source; and
-`ListMultipartUploads` with a prefix shorter than a whole key listed nothing.
+**Where this MinIO build (RELEASE.2025-07-23, Bitnami) and the S3 docs disagree**, each observed once:
+a `PutObject` with `If-Match` on a missing key returned 200 and a later `GET` returned its body (S3:
+404); `RenameObject` returned 200, `HEAD` then showed a 0-byte object at the new key and the 6-byte
+source unchanged; and `ListMultipartUploads` with `Prefix="exports/"` listed nothing, while the exact
+key listed the upload.
 
 **Why the bytes stay out of the database**, measured on PostgreSQL 18.7 (scratch cluster, default
-settings, tmpfs; twice, in fresh databases, with the same results; "MB" is `pg_size_pretty`'s MiB):
+settings, tmpfs; twice, in fresh databases, with the same results; `pg_size_pretty`'s "MB" and "kB"
+are written MiB and KiB below):
 
 ```sql
 CREATE EXTENSION pgcrypto;
@@ -190,17 +192,19 @@ SELECT (SELECT count(*) FROM file_refs) AS rows_left,
        pg_size_pretty(pg_table_size('pg_largeobject')) AS lo_storage;
 ```
 
-- **Stored once, written twice.** 100 MiB of files took 104 MB of heap and TOAST and 107 MB of WAL;
+- **Stored once, written twice.** 100 MiB of files took 104 MiB of heap and TOAST and 107 MiB of WAL;
   MinIO stored them in 101.6 MiB. The WAL copy is what every replica replays and every archive keeps
   for point-in-time recovery ([Phase 7 — Backups](../../07-reliability-and-operations/backups.md)).
-- **Metadata edits stay cheap.** Renaming all 100 rows wrote 21 kB of WAL: the TOAST pointer is kept.
+- **Metadata edits stay cheap.** Renaming all 100 rows wrote 21 KiB of WAL: the TOAST pointer is kept.
 - **Hex on the wire.** `data::text` is 2,097,154 bytes per 1 MiB file, and psycopg and node-postgres
   both fetched `data` as text by default (psycopg's binary cursor did not).
-- **Deleting returns nothing.** After deleting 50 rows and `VACUUM`, the table stayed 104 MB: the space
-  is reused by later rows, and only a rewrite (`VACUUM FULL`) gives it back (docs).
-- **Large objects outlive their rows.** Deleting 25 of 50 referencing rows left all 50 objects: 67 MB
-  for 50 MiB, in 2,048-byte chunks, 3.00 to an 8 kB page. `pg_dump -Fc` wrote 112.3 MB (10⁶ bytes),
-  orphans included; 59.8 MB with `--no-large-objects`.
+- **Deleting returns little.** After deleting the first 50 rows (`id <= 50`) and `VACUUM`, the table
+  stayed 104 MiB; the same block deleting the last 50 (`id > 50`) left 53 MiB. Plain `VACUUM` gives back
+  only empty pages at the end of the table and its TOAST table; other free space is reused by later
+  rows, and only a rewrite (`VACUUM FULL`) returns it (docs).
+- **Large objects outlive their rows.** Deleting 25 of 50 referencing rows left all 50 objects: 67 MiB
+  for 50 MiB, in 2,048-byte chunks, 3.00 to an 8 KiB page. `pg_dump -Fc` wrote 112.3 MB (10⁶ bytes),
+  orphans included; 59.8 MB (10⁶ bytes) with `--no-large-objects`.
 
 ### Find the bug
 
@@ -276,30 +280,35 @@ after the abort (docs).
 **The case for bytes in PostgreSQL.** One transaction covers the file and its row: never an orphaned
 object or a row pointing at nothing, and one backup restores both to the same instant. Access control is
 the application's own queries; there is no second service, credential or SDK. A small file costs about
-its size in WAL, and metadata edits do not rewrite the bytes (21 kB of WAL for 100 renames).
+its size in WAL, and metadata edits do not rewrite the bytes (21 KiB of WAL for 100 renames). Large
+objects add seekable access: `lo_get` read 100 bytes from the middle of a 1 MiB object, and a 10-byte
+`lo_put` there wrote 2,304 bytes of WAL, where the same change to a `bytea` value (`overlay`) wrote
+1,126 KiB (twice each); and they reach 4 TB against `bytea`'s 1 GB (docs).
 
 **The case for object storage.** The bytes skip the database's WAL, replicas, backups, buffer cache and
-connections (100 MiB in a table cost 107 MB of WAL besides the table). Objects reach 48.8 TiB, against
+connections (100 MiB in a table cost 107 MiB of WAL besides the table). Objects reach 48.8 TiB, against
 1 GB for a `bytea` value (docs). Storage classes and lifecycle rules make cold data cheaper. Browsers
 upload and download directly with presigned URLs, so bytes never cross the application servers, and a
 CDN can sit in front ([Phase 4 — CDN caching](../../04-caching-and-performance/cdn-caching.md)). Each
-key is strongly consistent (docs) and has conditional writes. Its costs: a second store, where object and row are two writes with no shared
-transaction and restore to different instants ([Polyglot persistence](polyglot-persistence.md) prices
-that), with its own access policies and a bill per request.
+key is strongly consistent (docs) and has conditional writes. Its costs: a second store, where object
+and row are two writes with no shared transaction and restore to different instants ([Polyglot
+persistence](polyglot-persistence.md) prices that), with its own access policies and a bill per request.
 
 Recommendation, given those cases: keep file bytes in object storage, with the key, size, type and
 owner in a PostgreSQL row, whenever files are numerous or large next to the rest of the data. Keep few,
-small files in `bytea` when their row and their bytes must never disagree. Avoid large objects: they
-need their own cleanup and still fill every dump.
+small files in `bytea` when their row and their bytes must never disagree. Large objects fit only when
+a file must be edited or streamed in place inside a transaction: they need their own cleanup (an
+unlink, or `vacuumlo`) and still fill every dump.
 
 ### What would change the answer
 
 - **Do file bytes outweigh the rest of the database?** Yes: object storage. In the database they
-  multiply into the WAL, every replica and every backup (107 MB of WAL per 100 MiB here). A few small
+  multiply into the WAL, every replica and every backup (107 MiB of WAL per 100 MiB here). A few small
   files next to a large relational dataset: `bytea` costs little.
 - **Must a file and its row change atomically, with no window for a dangling reference?** Yes, and the
-  files are small: `bytea` in the same transaction. With object storage, order the writes so that a
-  failure leaves an unreferenced object, not a broken row ([Polyglot persistence](polyglot-persistence.md)).
+  files are small: `bytea` in the same transaction. With object storage, write the object first under a
+  new key per version, never overwriting a key a row points to, so a failure leaves an unreferenced
+  object, not a broken row ([Polyglot persistence](polyglot-persistence.md)).
 - **Do browsers or mobile apps send and fetch the files themselves?** Yes: object storage, presigned
   URLs ([Phase 5](../../05-api-design/file-uploads-and-downloads.md)) and a CDN. Server-side only: either.
 - **Are old files read at unpredictable moments?** Yes: Standard or Intelligent-Tiering. A Glacier
@@ -315,7 +324,8 @@ need their own cleanup and still fill every dump.
 - **Lost updates.** A read-modify-write without `If-Match` dropped 150 and 167 of 200 entries, silently.
 - **Moving a "folder"** copies and deletes every object: not atomic, billed per object, half done after
   a failure.
-- **Trusting the emulator.** MinIO differs from the S3 docs (above); a local pass proves MinIO only.
+- **Trusting the emulator.** This MinIO build differs from the S3 docs (above); a local pass proves
+  that build only.
 - **Archive surprises.** A file moved to Deep Archive takes up to 12 hours to restore when a user opens
   it, and deleting early is charged for the rest of the minimum duration.
 - **Versioning without expiry** keeps a billed version per overwrite and delete; a noncurrent-version
@@ -329,15 +339,10 @@ volume, replica and backup size, and longer restores.
 
 ## Open questions / to verify
 
-Checked in this session on MinIO (`bitnamilegacy/minio:2025.7.23-debian-12-r5`, reporting
-2025-07-23; the `minio/minio` image no longer exists on Docker Hub) and PostgreSQL 18.7, with Python
-3.14.8, boto3 1.45.3, psycopg 3.3.10 (`mypy --strict`), Node 24, @aws-sdk/client-s3 3.1193.0 and pg
-8.23.1 (`tsc --strict`):
-
-- Both snippets, the interleavings and thread runs, the create races, prefixes, versioning, the
-  multipart limits and ETag, the MinIO divergences, and the lifecycle and storage-class refusals.
-- The SQL block as shown, twice; MinIO's disk use; `pg_dump` sizes; the drivers' text format.
-- The Find the bug and fix, with the injected failure and the `SIGKILL` run.
+Checked in this session with the setup above (`bitnamilegacy/minio:2025.7.23-debian-12-r5`; the
+`minio/minio` image's pull was refused on 2026-12-18), psycopg 3.3.10 and pg 8.23.1, under `mypy
+--strict` and `tsc --strict`: everything in Smallest example and Find the bug, including the SQL block
+twice, its `id > 50` variant, the large-object reads and writes, and the `SIGKILL` run.
 
 Docs only (S3 User Guide and API Reference, read 2026-12-18): the consistency model, last-writer-wins
 and the versioning wait; 409 responses and `If-Match` 404s; Express One Zone append and rename; the
