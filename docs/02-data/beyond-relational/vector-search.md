@@ -27,7 +27,8 @@ index visits a fraction of the rows and can miss true neighbours, measured as **
 the exact top k it returned. The README: "you will see different results for queries after adding an
 approximate index."
 
-**pgvector's two indexes** (1.0.0, checked here):
+**pgvector's two indexes** (1.0.0, checked here; index access methods in general are [Other index
+types](../performance/index-types.md)):
 
 - **HNSW** (Malkov and Yashunin) is a layered proximity graph. A search enters at the sparse top layer
   and walks greedily towards the query, keeping a candidate list of `hnsw.ef_search` (default 40) in the
@@ -125,20 +126,33 @@ SET ivfflat.probes = 10;                         -- and 1, 40
 | IVFFlat, `probes` 10 (default) | 0.990–0.996 | 1.66–1.71 ms | 2 |
 | IVFFlat, `probes` 40 | 0.998–1.000 | 7.18–7.27 ms | 2 |
 
-- **Builds differ, and misses are whole queries here.** Each build of the same rows gave different
+- **Builds differ, and lost recall is mostly whole queries.** Each build of the same rows gave different
   recall. At `ef_search` 40, two HNSW builds of four fell short of 1.000, each with a query that got
-  none of its true neighbours: all ten results at cosine distance 0.78 or more, the true ones from 0.32.
+  none of its true neighbours. On a later build, 110 of the 125 neighbours missed at `ef_search` 10 were
+  in 11 queries that got none, and at 20 all 10 were in one. In such a query, on a separate build of an
+  identical copy, all ten results were at cosine distance 0.78 or more, the true ones from 0.32.
 - **Build time and memory.** HNSW took 30.3 s with the default `maintenance_work_mem` (64 MB), after
-  "hnsw graph no longer fits into maintenance_work_mem after 28355 tuples", and 12.0–13.0 s with 1 GB.
-  The index is 195 MB, more than the table. IVFFlat built in 1.5 s, 157 MB. An HNSW index on
-  `embedding::halfvec(384)` was 112 MB, built in 9.7 s; its recall was not measured.
-- **Writes.** Inserting 20,000 rows took 0.16 s into a table without the index and 25.1 s into one with
-  HNSW: each insert walks the graph to link the new node.
+  "hnsw graph no longer fits into maintenance_work_mem after 28355 tuples", and 11.25–12.96 s over six
+  builds with 1 GB. The index is 195 MB, more than the table. IVFFlat built in 1.5 s, 157 MB. An HNSW
+  index on `embedding::halfvec(384)` was 112 MB, built in 9.7 s; its recall was not measured.
+- **Writes.** Inserting 20,000 rows took 0.16 s into a table without an index and 25.1 s into one whose
+  HNSW index was created empty and grew to 20,000 nodes: each insert walks the graph to link the new
+  node. For a bulk load, pgvector's own path is to load first and build the index after.
 
-**Filtered search.** Each query asks for its ten nearest within one tenant (1% of the rows), against
-exact answers computed the same way as `truth` (`ftruth`), on two HNSW builds at `ef_search` 40:
+**Filtered search.** Each query asks for its ten nearest within one tenant (1% of the rows), on two
+HNSW builds at `ef_search` 40, with a B-tree on `tenant_id`:
 
 ```sql
+CREATE INDEX items_tenant_idx ON items (tenant_id);
+ANALYZE items;
+SET enable_indexscan = off;                      -- exact answers within each tenant
+CREATE TABLE ftruth AS
+SELECT q.id AS qid, n.id
+FROM queries q CROSS JOIN LATERAL (
+  SELECT id FROM items WHERE tenant_id = 1 + q.id % 100
+  ORDER BY embedding <=> q.embedding LIMIT 10) n;
+RESET enable_indexscan;
+SET hnsw.iterative_scan = strict_order;          -- also off, relaxed_order; or enable_indexscan = off
 SELECT count(a.id) AS rows_returned, round(count(t.id) / 1000.0, 3) AS recall_at_10
 FROM queries q CROSS JOIN LATERAL (
   SELECT id FROM items WHERE tenant_id = 1 + q.id % 100
@@ -148,22 +162,25 @@ LEFT JOIN ftruth t ON t.qid = q.id AND t.id = a.id;
 
 | Plan, setting | Rows returned of 1,000 | Recall@10 | Mean time per query, in SQL |
 |---|---|---|---|
-| HNSW, `hnsw.iterative_scan = off` (the pre-1.0 behaviour) | 33 | 0.033 | 1.0–1.4 ms |
+| HNSW, `hnsw.iterative_scan = off` (the pre-1.0 behaviour) | 33 | 0.033 | 1.2–1.4 ms |
 | HNSW, `strict_order` (the 1.0 default) | 1,000 | 0.623–0.636 | 25–26 ms |
-| HNSW, `relaxed_order` | 1,000 | 0.838–0.840 | 21 ms |
-| B-tree on `tenant_id`, then sort (exact) | 1,000 | 1.000 | 2.3–2.4 ms |
+| HNSW, `relaxed_order` | 1,000 | 0.840–0.843 | 21 ms |
+| B-tree on `tenant_id`, then sort (exact) | 1,000 | 1.000 | 2.4 ms |
 
-With a B-tree on `tenant_id` and statistics current, the planner still chose the HNSW scan; the exact
-plan ran only with `enable_indexscan = off`, or with the tenant's rows put in a `MATERIALIZED` CTE as
-below (recall 1.000, 2.5–2.8 ms). On the second build, all 99 true neighbours within cosine distance
-0.5 came back; the 377 missed were all at 0.80 or more, rows unrelated to the query. Raising
-`hnsw.max_scan_tuples` to 100,000 and `hnsw.scan_mem_multiplier` to 8 left recall at 0.623.
+The planner still chose the HNSW scan; the exact plan ran only with `enable_indexscan = off`, or with
+the tenant's rows put in a `MATERIALIZED` CTE as below (recall 1.000, 2.4–2.5 ms). On both builds every
+true neighbour within cosine distance 0.5 came back; the 377 and 364 missed were all at 0.797 or more,
+rows unrelated to the query. Raising `hnsw.max_scan_tuples` to 100,000 and `hnsw.scan_mem_multiplier`
+to 8 left recall at 0.623.
 
 **A dedicated alternative, on the same vectors.** OpenSearch 3.10.1's k-NN (Faiss HNSW, `m` 16,
 `ef_construction` 64, its default `ef_search` 100), loaded from Python over HTTP: bulk 39 s, refresh
-1.7 s, force-merge to one segment 15.8 s; 310 MB on disk. Recall@10 was 1.000 at a median of 1.54–1.95
-ms; filtered by tenant, 1.000 at 1.74 ms. From the same client, pgvector took 0.59 ms unfiltered, and
-filtered 9.7 ms (p95 22.6 ms) with the default plan and 1.2 ms with the CTE below. OpenSearch's docs:
+1.7 s, force-merge to one segment 15.8 s; 310 MB on disk, vectors included, against pgvector's 351 MB of
+table and index. Recall@10 was 1.000 at a median of 1.54–1.95 ms; filtered by tenant, 1.000 at 1.74 ms.
+From the same client, also timing repeats of each query, pgvector took 0.59 ms unfiltered; filtered,
+9.3–9.7 ms (p95 20–23 ms) with the default plan and 1.2–1.3 ms with the CTE below. First runs on the
+default plan averaged 27 ms, like the SQL means above; one read 6,581 buffers that its repeats found in
+shared buffers (128 MB, against a 195 MB index). OpenSearch's docs:
 its filtering chooses exact search over the filtered documents or approximate search from the index
 size, the filter's matches and k.
 
@@ -214,15 +231,17 @@ export async function nearest(tenantId: number, embedding: number[]): Promise<[n
 ```
 
 Both returned the exact top ten for tenant 2 and query 1, ids as numbers and distances as floats; an
-item added with the query's own vector came back first at distance 0, at once.
+item added with the query's own vector came back first at distance 0, at once. They assume
+`items_tenant_idx`, and suit small filters: `nearest` computes the distance to every row of the tenant,
+so a tenant holding much of the table becomes a scan of all its rows.
 
 ### Find the bug
 
-"Related items" shows up to ten items within cosine distance 0.5 of the one being viewed, and nothing
-when none is that close. The vectors are unit length, so the team indexed them for inner product, which
-ranks unit vectors as cosine does: `CREATE INDEX items_hnsw_ip ON items USING hnsw (embedding
-vector_ip_ops)`. The database sets `hnsw.ef_search` to 100. Its tests pass: each of the 100 test queries
-gets ten items.
+A search box embeds the text a user typed, with the items' model, and shows up to ten items within
+cosine distance 0.5 of it, and nothing when none is that close. The vectors are unit length, so the
+team indexed them for inner product, which ranks unit vectors as cosine does: `CREATE INDEX
+items_hnsw_ip ON items USING hnsw (embedding vector_ip_ops)`. The database sets `hnsw.ef_search` to 100.
+Its tests pass: each of the 100 test queries, none of them a stored item, gets ten items.
 
 ```typescript
 import pg from "pg";
@@ -248,9 +267,9 @@ export async function similarItems(embedding: number[]): Promise<{ id: number; d
 a close item and about 0 for an unrelated one. Every value is below 0.5, so the filter keeps everything,
 and "nothing close" never happens. The ranking is right, which is why the tests pass.
 
-Run on the data above: for a random unit vector unrelated to every cluster, the function returned ten
-items, the nearest at −0.22 (cosine similarity 0.22). For unit vectors, cosine distance is 1 plus the
-negative inner product. Fix:
+Run on the data above: for a random unit vector unrelated to every cluster, standing in for text about
+nothing in the catalogue, the function returned ten items, the nearest at −0.22 (cosine similarity
+0.22). For unit vectors, cosine distance is 1 plus the negative inner product. Fix:
 
 ```typescript
     .map((r) => ({ id: Number(r.id), distance: 1 + (r.distance as number) }))
@@ -266,37 +285,36 @@ With it, the unrelated query returned nothing, and the 100 test queries still re
 **The case for pgvector.** Embeddings sit next to the rows they describe, so a query filters by tenant,
 permission or date and joins to the content in one statement and one transaction, and a new item is
 searchable at commit. There is no second store to run or keep in sync. On 100,000 vectors HNSW answered
-in about 0.5–0.7 ms at recall 0.98–1.00, and exact search over a tenant's 1,000 rows took 1.2 ms at the client.
-Backups, replicas and point-in-time recovery cover the vectors because they are in the WAL (README).
+in 0.5–0.7 ms at recall 0.98–1.00, and exact search over a tenant's 1,000 rows in 1.2–1.3 ms at the
+client. Backups, replicas and point-in-time recovery cover the vectors, which are in the WAL (README).
 
 **The case for a dedicated vector store** (Qdrant, Milvus, Pinecone, Weaviate, or a search engine's
 k-NN). Filtering is planned with the vector search: OpenSearch, on the same data and client, kept
 recall at 1.000 in 1.7 ms under the tenant filter, where pgvector's default plan gave 0.623–0.636 in
-9.7 ms. Such stores offer quantization and disk-resident indexes for collections larger than memory,
-build indexes on their own nodes instead of the primary, shard across machines, and in several cases
-combine keyword and vector ranking in one query (from memory; only OpenSearch was run). The costs are
-those in [Full-text search](full-text-search.md): a second store, a sync pipeline with lag and drift, a
-full re-embed and reindex when the model changes, and memory for the graph (310 MB here).
+9.3–9.7 ms. Such stores offer quantization and disk-resident indexes, build on their own nodes, shard,
+and some combine keyword and vector ranking in one query (from memory; only OpenSearch was run). The
+costs are those in [Full-text search](full-text-search.md): a second store and a sync pipeline, with
+lag and drift. A new model means re-embedding in either.
 
-Recommendation, given those cases: keep embeddings in PostgreSQL while the index fits in memory, and
-above all when results must be filtered and joined in SQL; search small filters exactly. Measure
-recall@k against exact search on your own embeddings, per build, and set `ef_search` from that. Move
-to a dedicated store when filtered recall, index size or build load cannot be fixed within PostgreSQL
-(partitions per tenant, `halfvec`, replicas).
+Recommendation, given those cases: keep embeddings in PostgreSQL while the index fits in memory, above
+all when results are filtered and joined in SQL; search small filters exactly. Measure recall@k against
+exact search on your embeddings, per build, and set `ef_search` from it. Move to a dedicated store when
+filtered recall, index size or build load cannot be fixed in PostgreSQL (partitions, `halfvec`, replicas).
 
 ### What would change the answer
 
-- **How many rows does a typical filter keep?** Around a thousand: exact search over them took 1.2 ms
-  at the client here, with perfect recall, so pgvector. A large share of a big table, with many distinct filter
-  values: an engine that plans filtered ANN, or pgvector partitioned by the filter (README).
+- **How many rows does a typical filter keep?** Around a thousand: exact search over them took 1.2–1.3
+  ms at the client here, with perfect recall, so pgvector. A small share of a very large table, yet too
+  many rows to scan exactly: post-filtered HNSW kept 0.623–0.636 at 1% here, so an engine that plans
+  filtered ANN, or pgvector partitioned by the filter (README).
 - **Do the vectors and the HNSW graph fit in memory?** Yes (195 MB of index for 100,000 × 384 here):
   pgvector. Hundreds of millions of vectors: a store with quantization or disk-resident indexes, or
   `halfvec` and binary quantization first.
 - **Must results respect permissions or other rows in the same transaction?** Yes: pgvector, where
   filter and join are SQL. A read-only, rebuildable index: a separate store costs less coupling.
 - **Is the write rate high, and must new items be findable at once?** Findable at commit: pgvector,
-  at about 1.3 ms of graph work per insert on the primary here. Heavy ingest that can wait for a
-  refresh: a dedicated store that builds off the primary.
+  at about 1.3 ms of graph work per insert on the primary (a graph grown from empty to 20,000 here).
+  Bulk loads: load, then build the index. Heavy ingest that can wait: a store that builds off the primary.
 
 ## Failure modes & operational cost
 
@@ -304,7 +322,8 @@ to a dedicated store when filtered recall, index size or build load cannot be fi
   setting or new data, and averages hide queries that got nothing. Keep queries with exact answers.
 - **Filtered queries.** With iterative scans off, tenants got 33 rows of 1,000; with them on, a plan
   about ten times slower than the exact one, which the planner did not choose. The 1.0 upgrade note:
-  iterative scans slow queries with a distance filter (`embedding <-> $1 < 5`); use a materialized CTE.
+  iterative scans slow queries with a distance filter (`embedding <-> $1 < 5`); use a materialized CTE
+  around the ANN query, with the distance filter outside it (unlike the exact tenant CTE above).
 - **Slow builds.** A graph larger than `maintenance_work_mem` builds more than twice as slowly here.
   Build with `CREATE INDEX CONCURRENTLY` in production (README) to avoid blocking writes.
 - **Model changes.** Embeddings from two models are not comparable. A new model means re-embedding every
@@ -314,7 +333,7 @@ to a dedicated store when filtered recall, index size or build load cannot be fi
 
 Running cost: memory for the graph (larger than the table here), build time and `maintenance_work_mem`
 on the primary, slower inserts, and HNSW vacuuming, which "can take a while" (README). A dedicated store
-adds its cluster, the sync pipeline, and re-embedding at its scale.
+adds its cluster and the sync pipeline.
 
 ## Open questions / to verify
 
@@ -322,7 +341,7 @@ Checked in this session on `pgvector/pgvector:pg18` (PostgreSQL 18.7, pgvector 1
 `opensearchproject/opensearch:3.10.1` (k-NN plugin 3.10.1.0), Python 3.14.8 with psycopg 3.3.10 and
 pgvector 0.5.1 (`mypy --strict`), Node 24 with pg 8.23.1 and pgvector 0.3.1 (`tsc --strict`):
 
-- The setup (one checksum in two databases), every figure above, five HNSW and two IVFFlat builds, the
+- The setup (one checksum in two databases), every figure above, six HNSW and two IVFFlat builds, the
   plans, and the defaults (`ef_search` 40, `strict_order`, 20,000, `probes` −1, IVFFlat scans off).
 - Operator rank equality on unit vectors; 1,544 bytes a vector; the errors for `vector(2001)`,
   `halfvec(4001)` and `vector(16001)`; both snippets; the Find the bug and fix on 101 queries.
@@ -335,6 +354,8 @@ Not checked:
   partial data; recall of `halfvec` and binary-quantized indexes.
 - Qdrant, Milvus, Pinecone and Weaviate: nothing run or read; their features are from memory.
   OpenSearch's filtering rule is from its docs. pgvector before 1.0 is from the README; not run.
+- From the README only: IVFFlat's 2,000-dimension limit, `bit`'s 64,000, the 1.0 note on distance
+  filters, `CREATE INDEX CONCURRENTLY`, and that `NULL` and zero vectors are not indexed.
 
 ## Sources
 

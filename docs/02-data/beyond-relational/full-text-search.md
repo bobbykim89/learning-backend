@@ -32,13 +32,13 @@ default); `ts_rank_cd` also rewards matches close together. The docs: "the ranki
 any global information", and the default normalization "ignores the document length".
 
 **A search engine** (OpenSearch, Elasticsearch; both built on Lucene) stores JSON documents, with an
-analyzer per text field set in the index mapping, in shards made of immutable segments. Its default
-ranking, BM25, uses corpus statistics: rare terms weigh more, long fields less. A write is acknowledged
-from the shard's transaction log, but a search sees it only after a **refresh** opens a new segment.
-The docs: the refresh interval defaults to `1s`, and unless it is set explicitly, a shard with no search
-for `index.search.idle.after` (30 s) stops refreshing "until the next search request arrives". An
-OpenSearch *index* is a named collection of documents, like a table; here "index" alone means the data
-structure, and the other sense is always "OpenSearch index" or "search index".
+analyzer per text field set in the OpenSearch index's mapping, in shards made of immutable segments. Its
+default ranking, BM25, uses corpus statistics: rare terms weigh more, long fields less. A write is
+acknowledged from the shard's transaction log, but a search sees it only after a **refresh** opens a new
+segment. The docs: the refresh interval defaults to `1s`, and unless it is set explicitly, a shard with
+no search for `index.search.idle.after` (30 s) stops refreshing "until the next search request arrives".
+An OpenSearch *index* is a named collection of documents, like a table; here "index" alone means the
+data structure, and the other sense is always "OpenSearch index" or "search index".
 
 | Property | PostgreSQL 18.7 | OpenSearch 3.10.1 |
 |---|---|---|
@@ -59,9 +59,9 @@ Elasticsearch (2010), which OpenSearch forked in 2021 after a licence change. Th
 
 The corpus: the Python 3.14 documentation as plain text (the archive dated 2026-12-10), split at section
 headings into 4,669 sections of at least 200 characters, 12.3 million characters in all (median section
-1,312). PostgreSQL 18.7 in the `pgvector/pgvector:pg18` container and OpenSearch 3.10.1 (single node, 512
-MB heap) ran in Docker on one host and were queried over TCP on 127.0.0.1 by the same Python 3.14 client.
-The table, loaded with `COPY`:
+1,312). PostgreSQL 18.7 in the `pgvector/pgvector:pg18` container (`shared_buffers` 128 MB, `work_mem` 4
+MB) and OpenSearch 3.10.1 (single node, 512 MB heap) ran in Docker on one host and were queried over TCP
+on 127.0.0.1 by the same Python 3.14 client. The table, loaded with `COPY`:
 
 ```sql
 CREATE TABLE sections (
@@ -87,17 +87,19 @@ The OpenSearch index, loaded with the bulk API in batches of 500, then refreshed
     "body":  { "type": "text", "analyzer": "english" } } } }
 ```
 
-Both queries, in the code below, require every term and weigh the title above the body, so the top
-tens differ by ranking and analysis. Twenty queries of two to five words (`read file line by line`,
-`thread pool executor`, `timezone aware datetime`, …), each run 30 times after 5 warm-up runs:
+Both queries, timed exactly as in the code below (id, title and score), require every term and weigh the
+title above the body, so the top tens differ by ranking and analysis. Twenty queries of two to five
+words (`read file line by line`, `thread pool executor`, `timezone aware datetime`, …), each run 30
+times after 5 warm-up runs; ranges are over three runs of the set, after a first that warmed OpenSearch
+(2.77 ms):
 
 | Measure | PostgreSQL | OpenSearch |
 |---|---|---|
 | Size on disk (10⁶ bytes) | 21.6 MB: table 17.2 MB (the stored `tsvector`s 7.8 MB), GIN 4.3 MB | 9.5 MB, including the original text |
 | Load | `COPY` 1.6 s, GIN build 0.19 s | bulk and refresh 1.7 s |
-| Latency at the client, all 20 queries | median 0.81 ms, p95 1.40 ms | median 1.69 ms, p95 2.04 ms |
-| Four broad queries (1,077–2,302 matches) | 4.2–4.7 ms | 1.9–2.6 ms |
-| Ten copies of the corpus, `function` (21,300 matches) | 52.9 ms | 3.2 ms |
+| Latency at the client, all 20 queries | median 0.71–0.77 ms, p95 1.26–1.38 ms | median 1.88–2.01 ms, p95 2.87–3.04 ms |
+| Four broad queries (1,077–2,302 matches) | 4.2–5.0 ms | 1.8–2.5 ms |
+| Ten copies of the corpus (a 173 MB table), `function` (21,300 matches) | 55.8 ms | 3.1 ms |
 
 - **Matches** were close, not equal, as stemmers and stop words differ: `http server` 71 against 97.
 - **Top ten.** For the 16 queries with ten or more matches in both, the top tens shared 0.61 of their
@@ -185,9 +187,10 @@ the table of contents first, OpenSearch a short "Command-line options" section.
 
 ### Find the bug
 
-The OpenSearch index is kept current from PostgreSQL. Every write to `sections` sets
-`updated_at = now()`; sections are edited, never deleted. A worker calls `sync_once` every second, passing
-in the value it returned last time, on a connection opened with `autocommit=True`. Its tests pass.
+The OpenSearch index is kept current from PostgreSQL. `sections` has gained `updated_at timestamptz NOT
+NULL DEFAULT now()`, with a B-tree index; every write sets `updated_at = now()`, and sections are edited,
+never deleted. A worker calls `sync_once` every second, passing in the value it returned last time, on a
+connection opened with `autocommit=True`. Its tests pass.
 
 ```python
 from datetime import datetime
@@ -253,6 +256,13 @@ commit re-indexes the same ids, harmless since each is written by `_id`. This is
 outbox ([Phase 6 — The dual-write problem and the transactional
 outbox](../../06-async-and-distributed/transactional-outbox.md)), here for a single worker.
 
+The fix has costs. Its transaction stays open across the bulk call: against an OpenSearch that accepted
+connections and never answered, the worker sat idle in transaction until the client's 10 s timeout,
+`VACUUM` left 100 updated `sections` rows "dead but not yet removable", and a second worker's `DELETE`
+waited on the queue rows' locks. The `DELETE` takes the whole backlog: a bulk `UPDATE` of 2,000 rows
+queued 2,000 (one trigger insert each), all indexed in one 0.72 s transaction. Production needs a client
+timeout, a bounded batch, and vacuuming of a queue that every write churns.
+
 </details>
 
 ## Tradeoffs & when it's wrong
@@ -265,27 +275,29 @@ languages, phrases and prefixes work (`async:*` matched 366 sections), and `pg_t
 Its costs: `ts_rank` without corpus statistics (saturated and tied here), ranking work that grows with
 the matches, no typo tolerance, and GIN writes on the primary.
 
-**The case for a search engine.** Ranking is the product: BM25 weighs rare words and short fields, and
-boosts, synonyms, fuzzy matching and per-field analyzers are index settings, not code (docs). A common
-word cost 3.2 ms at 21,300 matches against PostgreSQL's 52.9 ms; how Lucene avoids scoring every match
-was not checked. Facet counts are aggregations over columnar doc values (docs, not measured). Search
-runs on its own nodes, scaled by shards and replicas, away from the primary. Its costs: a second cluster
-to run, upgrade and back up; a sync pipeline with lag (the sync's own delay plus a refresh) and drift
-when it fails; and a full reindex whenever an analyzer or mapping changes.
+**The case for a search engine.** Ranking is the product: BM25 weighs rare words and short fields;
+analyzers and synonyms are OpenSearch index settings, and fuzziness and boosts are set per query (docs).
+A common word cost 3.1 ms at 21,300 matches against PostgreSQL's 55.8 ms; how Lucene avoids scoring
+every match was not checked. Facet counts are aggregations over columnar doc values (docs, not
+measured). Search runs on its own nodes, scaled by shards and replicas, away from the primary. Its
+costs: a second cluster to run, upgrade and back up; a sync pipeline with lag (the sync's own delay plus
+a refresh) and drift when it fails; and a full reindex when an analyzer or a field's type changes.
 
 Recommendation, given those cases: start in PostgreSQL with a generated `tsvector` column, a GIN index
-and `websearch_to_tsquery`, when search is one feature over data already there. Add a search engine
-when users judge relevance, when common queries match thousands of documents, or when search load must
-leave the primary, and feed it from an outbox or CDC, not from dual writes.
+and `websearch_to_tsquery`, when search is one feature over data already there. Add a search engine when
+users judge relevance, when common queries match tens of thousands of documents, or when search load
+must leave the primary, and feed it from an outbox or CDC, not from dual writes.
 
 ### What would change the answer
 
 - **Do users judge the result order, and misspell?** Yes: a search engine (BM25, boosts, synonyms,
   fuzzy matching). An admin lookup or a filter by words: PostgreSQL's ranking is enough.
-- **Do common queries match thousands of documents?** Yes: PostgreSQL ranks every match (52.9 ms at
-  21,300 here, growing with the count); a search engine. Matches in the hundreds stayed under 2 ms.
-- **Must a writer see their own change in search at once?** Yes: PostgreSQL, or `refresh=wait_for`
-  on each write (up to 0.9 s here). If a second of lag is fine, a search engine's default refresh.
+- **Do common queries match tens of thousands of documents?** Yes: PostgreSQL ranks every match (55.8 ms
+  at 21,300 here, growing with the count); a search engine. At 1,077–2,302 matches it took 4.2–5.0 ms,
+  in the hundreds under 2 ms: PostgreSQL, if that fits the latency budget.
+- **Must a writer see their own change in search at once?** Yes: PostgreSQL, or a UI that waits for the
+  change to reach the engine or patches it into the results; behind an outbox the save never calls the
+  engine, so `refresh=wait_for` holds only the worker. Sync delay plus a refresh is fine: an engine.
 - **Can the team run a second store and its sync pipeline?** No: PostgreSQL ([Polyglot
   persistence](polyglot-persistence.md) prices each added store). Yes, with an outbox or [Phase 6 —
   Change Data Capture](../../06-async-and-distributed/change-data-capture.md): a search engine is open.
@@ -299,8 +311,9 @@ leave the primary, and feed it from an outbox or CDC, not from dual writes.
   failed left PostgreSQL with the new title and OpenSearch the old (reproduced). Deletes need a path too.
 - **Read-after-write surprises.** A user saves and searches within the refresh interval and their change
   is missing; or the first search after an idle period waits for a refresh (up to 1 s here).
-- **Reindexing.** A new analyzer or field type means a new index built from the source of truth, with
-  readers switched by an alias (docs); 1.7 s here, growing with the corpus, while the sync keeps up.
+- **Reindexing.** A new analyzer or field type means a new OpenSearch index built from the source of
+  truth, with readers switched by an alias (docs); 1.7 s here, growing with the corpus, while the sync
+  keeps up.
 - **PostgreSQL ranking cost.** `ORDER BY ts_rank` reads every matching row; `ts_headline` over all
   matches instead of the top ten took 760 ms. An expression index instead of a stored column is used
   only if the query repeats the expression, configuration included (docs).
@@ -321,9 +334,10 @@ and opensearch-py 3.2.0 (`mypy --strict`), Node 24 with pg 8.23.1 and @opensearc
 - The examples' output, `to_tsquery`'s error, phrase (`"thread pool"` 3 sections, `thread pool` 26) and
   prefix matching, 29 configurations, the Japanese token, both analyzers, fuzzy and trigram results.
 - Every comparison figure, the plans, highlighting, the refresh, `wait_for`, `GET` and search-idle
-  trials, and the `1s`, `30s` and `REQUEST` (translog) defaults reported by the index settings.
+  trials, and the `1s`, `30s` and `REQUEST` (translog) defaults reported by the OpenSearch index settings.
 - Both snippets; the Find the bug and fix as interleaved, the failed bulk call and the mid-sync writer;
-  the failed dual write; the position limit.
+  the fix's costs (a hung OpenSearch, `VACUUM`, a second worker, the backlog); the failed dual write;
+  the position limit.
 
 Not checked:
 
