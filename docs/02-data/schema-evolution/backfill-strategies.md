@@ -11,7 +11,7 @@ updated: 2026-12-17
 A backfill writes a value into the existing rows of a live table: filling a new
 column, copying one column into another, repairing data. It is the "migrate" step
 of [expand → migrate → contract](zero-downtime-migrations.md): the new column
-exists, the application writes it, and the backfill brings the old rows level.
+exists, every new write sets it, and the backfill brings the old rows level.
 
 One `UPDATE` of every row is the problem on a live table. Every row it touches
 stays locked until it commits, so a write to any of them waits for the whole
@@ -24,36 +24,38 @@ loop of short transactions:
 - **Batched by key range.** Each transaction updates the rows whose ids fall in
   `(lo, hi]`, found through the primary key index, and commits. A write to a row
   waits for at most one batch.
-- **Resumable.** Progress is recorded in each batch's own transaction, so the two
-  commit together or not at all, and after a crash the job restarts at the first
-  batch that did not commit. Each batch is idempotent: it computes the value from
-  the row and skips rows that already hold it, so a rerun changes nothing.
-- **Throttled.** It pauses between batches, and waits while a replica is too far
-  behind, so replicas and vacuum keep up.
+- **Resumable.** Progress is recorded in each batch's own transaction, so after a
+  crash the job restarts at the first batch that did not commit. Each batch is
+  idempotent: it computes the value from the row and skips rows that already hold
+  it, so a rerun changes nothing.
+- **Throttled.** It pauses between batches for the load, and waits while a
+  replica is too far behind. In the runs below, pausing did not control bloat:
+  only a `VACUUM` inside the loop let later batches reuse the space freed.
 
 **Rows the application writes meanwhile.** The job fixes its upper bound when it
-starts and leaves every later write to the application, so every running version
-must write the new column, on insert and on update, before the backfill starts.
+starts and leaves every later write to others, so before it starts, every write,
+by any running version or by a sync trigger, must set the new column, on insert
+and on update.
 
-**Where it runs.** Not as a loop inside a migration file: Alembic and Drizzle Kit
-wrap a whole migration run in one transaction
-([Migration tooling](migration-tooling.md)), so no batch commits until the run
-ends. A backfill is a job of its own, started after the deploy that writes the new
-column and finished before the contract
-([Running migrations in CI/CD](migrations-in-cicd.md)).
+**Where it runs.** As a job of its own, started after the deploy that writes the
+new column, or right after the expand when a sync trigger keeps it written, and
+finished before the contract ([Running migrations in CI/CD](migrations-in-cicd.md)).
+Not as a loop in a migration file: Alembic (outside `autocommit_block()`) and
+Drizzle Kit run a migration run in one transaction
+([Migration tooling](migration-tooling.md)), so no batch would commit until the end.
 
 ## Why it exists (what came before)
 
-On small tables, or in a maintenance window, one `UPDATE` is fine. Batching,
-recorded progress and throttling on replica lag came from online schema-change
-tools for MySQL, which copy a table in chunks while watching replication
-(`pt-online-schema-change`, `gh-ost`); the same loop then spread to data changes in
-other databases. This history is from memory.
+On small tables, or in a maintenance window, one `UPDATE` is fine. Chunked copying
+throttled on replica lag also appears in MySQL's online schema-change tools
+(`pt-online-schema-change`, `gh-ost`). Where these techniques first came from, I
+don't know.
 
 ## Smallest example
 
 PostgreSQL 18.7, default settings, with one streaming replica on the same machine.
-`customers` has 1,000,000 rows (65 MB of heap). The backfill fills `phone_digits`,
+`customers` has 1,000,000 rows (65 MB of heap; sizes and lag here are binary, as
+`pg_size_pretty` prints them, so MB means MiB). The backfill fills `phone_digits`,
 the digits of each phone number. The progress table holds one row per job.
 
 ```sql
@@ -188,29 +190,27 @@ release does), and another read one:
 | One `UPDATE` of every row | 4.6 s | 4.2 s | 138 MB | 14.6 MB (0.21 s) |
 | Python runner, `pause=0` | 6.7 s | 0.06 s | 111–138 MB | 1.5 MB |
 | Python runner, `pause=0.05` | 11.8 s | 0.04 s | 138 MB | 1.5 MB |
-| The same loop plus `VACUUM customers` after every tenth batch | 12.4 s | 0.02 s | 80 MB | 0.4 MB |
+| The same SQL loop, without the lag check, plus `VACUUM customers` after every tenth batch | 12.4 s | 0.02 s | 80 MB | 0.4 MB |
 
-The single statement blocked writes for almost its whole length; batching cut
-that to one batch, for a longer total. Both wrote about the same WAL (250 to 318 MB
-across runs): batching spreads it out. Without a vacuum in the loop the table
-mostly ended at 138 MB; vacuuming every tenth batch let later batches reuse the
-space. With a repeatable-read transaction open elsewhere, that vacuum removed
-nothing, and the table reached 138 MB.
+The single statement blocked writes for almost its whole length; batching cut that
+to one batch, for a longer total. The single statement and the SQL loop wrote about
+the same WAL (250 to 318 MB across runs): batching spreads it out. With or without
+a pause, a loop without `VACUUM` mostly ended at 138 MB, like the single
+statement; autovacuum did not run in the runs where its count was recorded. Only
+the `VACUUM` in the loop kept the table at 80 MB, and with a repeatable-read
+transaction open elsewhere even that removed nothing (138 MB).
 
 Other checks on the same table:
 
-- **Batches without a key range** (`UPDATE … WHERE id IN (SELECT id FROM customers
-  WHERE phone_digits IS NULL LIMIT 10000)`) read the whole table on every batch
-  (two sequential scans in `EXPLAIN`): 0.12 s a batch and 12.3 s in all, without
-  load. Each batch reads all of it, so the cost grows with the table.
-- **Throttling.** With replay paused on the replica (`pg_wal_replay_pause()`),
-  each runner stopped after 220,000 rows, at about 65 MB of lag, and went on when
-  replay resumed.
+- **Batches without a key range** (`… WHERE id IN (SELECT id FROM customers WHERE
+  phone_digits IS NULL LIMIT 10000)`) read the whole table every batch (two
+  sequential scans): 0.12 s a batch, 12.3 s in all, without load.
+- **Throttling.** With replay paused (`pg_wal_replay_pause()`), each runner stopped
+  at 220,000 rows and 65 MiB of lag, and went on when replay resumed.
 - **Resuming.** Killed with `SIGKILL` after 2 s, each runner left every row up to
   `last_id` done and none above it; restarted, it finished correctly.
-- **A concurrent write in a batch's range.** A batch that met a row updated by an
-  uncommitted transaction waited for it (`transactionid`). After the commit, it
-  computed `phone_digits` from the new phone number.
+- **A concurrent write in a batch's range.** A batch waited for a row's uncommitted
+  update (`transactionid`), then computed `phone_digits` from the new number.
 
 ### Find the bug
 
@@ -268,29 +268,30 @@ the guard. The guard is optimistic, `FOR UPDATE` pessimistic
 ## Tradeoffs & when it's wrong
 
 **The case for one `UPDATE`.** It is the fastest way through (4.6 s against 6.7 s
-above) and atomic: no half-filled column, no job to run and watch, no progress
-table. On a table nothing writes to during the change, such as one created in this
-release, a small one, or one in a maintenance window, its locks harm no one.
+above) and atomic: no half-filled column, no job to watch, no progress table. On a
+table nothing writes to during the change (new in this release, small, or in a
+maintenance window), its locks harm no one.
 
 **The case for batches.** A write waits for one batch, not for the whole table. A
-failure loses one batch, and a restart resumes. Vacuum can reclaim space between
-batches, and a throttle holds the job back when replicas fall behind. The cost: a
+failure loses one batch, and a restart resumes. A `VACUUM` between batches lets
+later ones reuse the space, and a throttle holds the job back when replicas fall
+behind. The cost: a
 progress table, a job to deploy and watch, more total time, and a column
 half-filled for as long as the job runs.
 
 **In SQL, or in the application.** A batch written as one `UPDATE` computes the
-value from the row version it locks, so concurrent writes are handled by the
-database. Computing in the application allows any logic, but every write needs a
-guard or a lock, as in the Find the bug, and each batch carries its rows to the
-application and back.
+value from the row version it locks, so the database handles concurrent writes.
+Computing in the application allows any logic, but every write needs a guard or a
+lock (the Find the bug), and each batch's rows travel to the application and back.
 
-**Throttle hard, or finish soon.** Pauses and lag checks protect replicas and
-vacuum, but every pause stretches the time the column is half-filled. That delays
-the contract and every release waiting on it.
+**Throttle hard, or finish soon.** Pauses and lag checks protect the load and the
+replicas, but every pause stretches the time the column is half-filled. That
+delays the contract and every release waiting on it.
 
 Recommendation, given those cases: on any table that takes writes during the
 change, backfill with a key-range batch loop that records its progress in the same
-transaction, computes in SQL where it can, and pauses between batches. Size a batch
+transaction, computes in SQL where it can, pauses between batches, and runs
+`VACUUM` every few batches. Size a batch
 so that it takes well under the longest wait a write may have. Throttle on
 replication lag when replicas serve reads. Use one `UPDATE` for tables nothing
 writes to.
@@ -302,12 +303,13 @@ writes to.
   batch takes less than a write can wait.
 - **Do replicas serve reads, or does anything consume the WAL** (change data
   capture, logical replication)? Then throttle on their lag. With no replicas,
-  pause only for vacuum and load.
+  pause for load only, and run `VACUUM` in the loop for bloat.
 - **Can the new value be computed in SQL?** Then compute it in the batch's
   `UPDATE`. If it needs application code, guard each write against the source
   having changed, or lock the batch's rows.
-- **Does every running version write the new column?** If any does not, wait:
-  the rows it writes stay wrong. Once all do, a bound fixed at the start is enough.
+- **Does every write set the new column**, from every running version or a sync
+  trigger? If not, wait: the rows written meanwhile stay wrong. Once they do, a
+  bound fixed at the start is enough.
 - **Is there a deadline** (a contract or a release waiting)? Then larger batches
   and shorter pauses, watching lag. Without one, throttle conservatively.
 
@@ -315,9 +317,10 @@ writes to.
 
 - **Lost updates from values computed outside the database.** The Find the bug.
   The wrong rows look valid, so only a comparison against the source finds them.
-- **A backfill started too early.** While one session ran old code during the
-  backfill, changing `phone` and inserting rows without `phone_digits`, 1,067 rows
-  ended stale and 2,191 new rows null.
+- **A backfill started too early.** On the 1,000,000-row table, during the Python
+  runner, one session played old code: every 5 ms one `UPDATE` of a random row's
+  `phone` and one `INSERT`, neither setting `phone_digits`. 1,067 rows ended stale
+  and 2,191 new rows null.
 - **A throttle that never engages.** A role without `pg_monitor` saw `replay_lsn`
   as null in `pg_stat_replication`, so the lag query returned 0 and the backfill
   would not have waited; granted `pg_monitor`, the same role saw the lag. With the
@@ -327,7 +330,6 @@ writes to.
   table of the database, stops vacuum from reclaiming the backfill's dead tuples,
   so the table doubles anyway; which transactions hold it is
   [Long transactions](../transactions-and-concurrency/long-transactions.md).
-  `VACUUM` gives the space back for reuse, not to the operating system.
 
 Running cost: a job to run and watch for minutes or days, a progress table, a table
 up to twice its size, and a final check that every row is right.
@@ -337,21 +339,19 @@ up to twice its size, and a final check that every row is right.
 Checked in this session on PostgreSQL 18.7 (scratch primary and streaming replica on one machine, default settings), with psycopg 3.3.10 (`mypy --strict`) and node-postgres 8.23.1 (TypeScript 7.0.2 `--strict`, Node 24):
 
 - The SQL block, in order; both runners under the load described (0 wrong rows); every check listed after the table; old code during the run.
-- Each row of the table, on fresh copies of 1,000,000 rows: peak lag sampled every 50 ms from `pg_stat_replication`, WAL from `pg_current_wal_lsn()`; the `VACUUM` variant also with a repeatable-read transaction open.
+- Each row of the table, on fresh copies of 1,000,000 rows: peak lag sampled every 50 ms from `pg_stat_replication`, WAL from `pg_current_wal_lsn()`, `autovacuum_count` from `pg_stat_user_tables` (0 where recorded); the `VACUUM` row from the SQL loop without the lag check, also with a repeatable-read transaction open.
 - `replay_lsn` null for a role without `pg_monitor`, visible with it; no rows with the replica stopped.
 - The Find the bug, stepwise and under load, its fix, and the `FOR UPDATE` alternative.
 
 Not checked:
 
 - Replication lag over a network, on a slower or busier replica, or with logical replication consumers. On one machine the replica stayed within 15 MB even for the single statement.
-- Two runs without vacuum in the loop ended at 111 and 120 MB instead of 138 MB; the cause (autovacuum during the run) was not confirmed.
-- How the sizes and times scale beyond 1,000,000 rows; batch sizes other than 10,000.
-- Partitioned tables, and tables whose key is not a dense integer (UUIDs need ranges over the key's order instead).
-- The online schema-change tools named above were not run; their history is from memory.
+- Two runs without vacuum in the loop ended at 111 and 120 MB instead of 138 MB; the cause (autovacuum during the run) was not confirmed. Whether pauses give autovacuum time to keep up on a job of hours was not checked; in these runs of about 12 s it did not.
+- Scaling beyond 1,000,000 rows; batch sizes other than 10,000; partitioned tables; keys that are not dense integers (UUIDs need ranges over the key's order).
+- The online schema-change tools named above were not run; what they do is from memory.
 
-Candidate for `practiced`: backfill a column on a copy of a production table
-with a replica attached and a load script running. Record the longest write, the
-replica lag and the table size, then repeat with vacuum in the loop.
+Candidate for `practiced`: backfill a copy of a production table with a replica
+and a load script; record the longest write, lag and size, with and without `VACUUM`.
 
 ## Sources
 

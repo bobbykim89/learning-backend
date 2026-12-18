@@ -250,7 +250,11 @@ def downgrade() -> None:
 ```
 
 With it, `upgrade head` ran `0001` to `0003` on an empty database, and on one with
-two customers it filled `phone_digits` as before. A Drizzle Kit or Prisma migration
+two customers it filled `phone_digits` as before. On a live table the data step
+does not belong here: on 100,000 rows (PostgreSQL 18.7) the `ADD COLUMN`'s `ACCESS
+EXCLUSIVE` lock was held for the whole 19.5 s run, and a one-row `SELECT` from
+another session waited 18.4 s, so a large table gets a separate
+[batched backfill](backfill-strategies.md). A Drizzle Kit or Prisma migration
 is a SQL file, so it cannot import a model; the same data change was a
 `drizzle-kit generate --custom` migration:
 

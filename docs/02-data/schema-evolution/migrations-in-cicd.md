@@ -25,7 +25,7 @@ still serving; one that runs after must work with the new code
 | Migration | When it runs | Why there |
 |---|---|---|
 | Expand: a new table, a nullable column, an index, a sync trigger | before the rollout that needs it | the old code ignores the addition |
-| Backfill | as its own job, after the rollout that writes the new shape | rows written meanwhile are already right ([Backfill strategies](backfill-strategies.md)) |
+| Backfill | as its own job, after the rollout that writes the new shape, or right after the expand when a sync trigger keeps the new column written | rows written meanwhile are already right ([Backfill strategies](backfill-strategies.md)) |
 | Contract: drop a column, add `NOT NULL`, drop the trigger | after a later rollout, once no running version, and none you would roll back to, uses the old shape | old code fails: `42703` for a dropped column, `23502` for a null it still writes |
 
 A change that works with neither version, such as a rename in one step, has no
@@ -42,11 +42,9 @@ safe side. It has to be split into an expand and a contract first.
 - **A separate step** in its own pipeline, or run by hand. It suits contract
   migrations and anything slow.
 
-**Gating.** "Only if it succeeds" means reading the exit status of the tool.
-Every failure run below exited non-zero: Alembic printed a traceback, Prisma an
-error, and `drizzle-kit migrate` nothing at all. A migration that retries on
-`lock_timeout` ([Dangerous migrations](dangerous-migrations.md)) also needs a time
-budget that the pipeline allows.
+**Gating.** The rollout waits for the migration step to succeed. A migration that
+retries on `lock_timeout` ([Dangerous migrations](dangerous-migrations.md)) also
+needs a time budget that the pipeline allows.
 
 **Concurrent runners.** Two pipelines deploying at once, or several instances
 migrating at startup, can each read the record of what ran
@@ -275,7 +273,8 @@ forward.
 ## Failure modes & operational cost
 
 - **A gate that does not gate.** The Find the bug: an exit status nobody read,
-  and a tool that failed without a message.
+  and a tool that failed without an error message. Every failure run here exited
+  non-zero; Alembic printed a traceback, Prisma an error, Drizzle Kit no error.
 - **Two runners, one migration.** Without a lock, the second fails, or, with
   Drizzle above, applies a data change a second time.
 - **Prisma's lock timeout.** A deploy that waits more than 10 s for another's
