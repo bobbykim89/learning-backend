@@ -339,7 +339,7 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster), with Alembic 1.20.
 - Alembic: two heads refused by `upgrade head`, applied by `upgrade heads` (two rows in `alembic_version`), and joined by `alembic merge`; an applied revision edited to add a column, then `upgrade heads`: nothing ran, no warning; `CREATE INDEX CONCURRENTLY` failing with `25001` and succeeding in `autocommit_block()`.
 - Prisma: the confirmation and non-interactive refusal of `migrate dev`; `CREATE INDEX CONCURRENTLY` applied; a failing second statement leaving the first applied, `P3018` then `P3009`, then `migrate resolve --rolled-back`; an older unapplied migration applied; an edited applied migration ignored by `deploy` and reported by `dev`; `migrate diff` scripting the rename's reverse as drop and add.
 - Drizzle Kit: the rename prompt, its TTY error, `generate` with an unreachable database, `--custom`; one transaction across pending migrations (a failure in the second rolled back the first); `25001` for `CONCURRENTLY`; the skipped older migration; an edited applied migration ignored.
-- The Find the bug, its fix, and the custom SQL migration, as described.
+- The Find the bug, its fix, and the custom SQL migration, as described; on 100,000 rows, the fixed `0002` (`ADD COLUMN`, then the update loop) held `ACCESS EXCLUSIVE` for the whole 19.5 s `upgrade head`, and a one-row `SELECT` from another session waited 18.4 s.
 
 Not checked:
 

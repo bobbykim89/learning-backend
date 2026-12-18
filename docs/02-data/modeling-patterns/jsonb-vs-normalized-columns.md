@@ -279,8 +279,8 @@ incompressible document and 7.5 kB for a prose one), two editors of different
 blocks do not wait for each other, filters use per-column statistics and indexes
 without detoasting, and partial reads cost what they return. Foreign keys cover
 every part. On the same host, two batched queries beat parsed documents in
-Python and tied with compressible ones in Node. **Against:** a round trip per level, loader code, and two queries'
-worth of mapping.
+Python and tied with compressible ones in Node. **Against:** a round trip per
+level, loader code, and two queries' worth of mapping.
 
 **The hybrid.** Columns for what is filtered, sorted, joined or constrained
 (status, author, published date), and JSONB for the nested part that is only
@@ -346,7 +346,7 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings,
 
 - Every SQL block in order with the outputs shown; the TOAST demo; the four updates' WAL, twice; the estimates before and after `CREATE STATISTICS`, and with an expression index instead; the Find the bug and its fix. Re-run on a second fresh cluster: the setup, the prose table and its title update's WAL (14,307 then 7,454 bytes per row), and the constraints block, each constraint tested with its own insert.
 - Two sessions at read committed (psycopg 3.3.10): `jsonb_set` on one document waited and kept both edits; `blocks` updates did not wait; read-modify-write lost an edit.
-- Page reads on a third fresh cluster (blocks 1–5 re-run in order), documents parsed: node-postgres 8.23.1 (Node 24, TypeScript 7.0.2 `--strict`) and psycopg 3.3.10, 2 × 500 timed loads per variant after 50 warm-up loads; the proxy was a Python script on 127.0.0.1 with `TCP_NODELAY`, delaying only server-to-client data; buffers and serialization from `EXPLAIN (ANALYZE, BUFFERS, SERIALIZE)`, second execution; the position-first layout.
+- Page reads on a third fresh cluster (blocks 1–5 re-run in order), documents parsed: node-postgres 8.23.1 (Node 24, TypeScript 7.0.2 `--strict`) and psycopg 3.3.10, 2 × 500 timed loads per variant after 50 warm-up loads; the proxy was a Python script on 127.0.0.1 with `TCP_NODELAY`, delaying only server-to-client data; buffers and serialization from `EXPLAIN (ANALYZE, BUFFERS, SERIALIZE)`, second execution (those figures from the second cluster); the position-first layout.
 
 Not checked:
 

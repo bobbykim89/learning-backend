@@ -326,8 +326,9 @@ requires it.
 - **A missing tenant looks like an empty account**: assert that it is set.
 - **Data migrations under `FORCE`.** Logged in as `owner` with no tenant set,
   `UPDATE invoices SET total = total * 2` reported `UPDATE 0`, with no error, and
-  an `INSERT` failed the policy. Run backfills as a `BYPASSRLS` role, or per tenant
-  with it set (`UPDATE 2` for tenant 1), and check row counts.
+  an `INSERT` failed the policy. Run [backfills](../schema-evolution/backfill-strategies.md)
+  as a `BYPASSRLS` role, or per tenant with it set (`UPDATE 2` for tenant 1), and
+  check row counts.
 - **Constraints see every tenant**, which the docs call a covert channel. With a
   globally unique `email` under this kind of policy, inserting tenant 1's address
   as tenant 2 failed with `duplicate key value violates unique constraint`: no key

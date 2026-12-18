@@ -330,6 +330,11 @@ writes to.
   table of the database, stops vacuum from reclaiming the backfill's dead tuples,
   so the table doubles anyway; which transactions hold it is
   [Long transactions](../transactions-and-concurrency/long-transactions.md).
+- **Row-level security.** On a 30-row table under `FORCE ROW LEVEL SECURITY`,
+  both runners, logged in as the table owner with no tenant set, advanced
+  `last_id` to `max_id`, updated no rows and reported no error; a check as the
+  same role found no wrong rows ([Multi-tenancy](../modeling-patterns/multi-tenancy.md)).
+  Run the job as a `BYPASSRLS` role, or per tenant.
 
 Running cost: a job to run and watch for minutes or days, a progress table, a table
 up to twice its size, and a final check that every row is right.
@@ -341,7 +346,7 @@ Checked in this session on PostgreSQL 18.7 (scratch primary and streaming replic
 - The SQL block, in order; both runners under the load described (0 wrong rows); every check listed after the table; old code during the run.
 - Each row of the table, on fresh copies of 1,000,000 rows: peak lag sampled every 50 ms from `pg_stat_replication`, WAL from `pg_current_wal_lsn()`, `autovacuum_count` from `pg_stat_user_tables` (0 where recorded); the `VACUUM` row from the SQL loop without the lag check, also with a repeatable-read transaction open.
 - `replay_lsn` null for a role without `pg_monitor`, visible with it; no rows with the replica stopped.
-- The Find the bug, stepwise and under load, its fix, and the `FOR UPDATE` alternative.
+- The Find the bug, stepwise and under load, its fix, and the `FOR UPDATE` alternative. On another cluster, without a replica, 30 rows under `FORCE`, as the owner: the Python runner (`BATCH_SIZE` set to 10), the TypeScript one, and a psql batch (`UPDATE 0`); all 30 rows still null; seeding the progress row as the owner failed (`max_id` null); a `BYPASSRLS` role filled all 30.
 
 Not checked:
 

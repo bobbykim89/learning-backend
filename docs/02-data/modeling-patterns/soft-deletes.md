@@ -230,11 +230,13 @@ def restore_article(conn: psycopg.Connection, article_id: int) -> None:
         )
 ```
 
-The same sequence then left comment 1 live and comment 2 deleted. With the slug
-taken by a live article, both versions raised `UniqueViolation` on
-`articles_live_slug_key` and restored nothing. Matching on a timestamp relies on
-every cascading delete running in one transaction; a `deletion_id` column, set on
-the parent and its children by the same delete, does not.
+The same sequence then left comment 1 live and comment 2 deleted. In
+node-postgres, return it as `old.deleted_at::text`: a `Date` drops microseconds
+([Idempotency keys](idempotency-keys.md)). With the slug taken by a live article,
+both versions raised `UniqueViolation` on `articles_live_slug_key` and restored
+nothing. Matching on a timestamp relies on every cascading delete running in one
+transaction; a `deletion_id` column, set on the parent and its children by the
+same delete, does not.
 
 </details>
 
@@ -314,7 +316,7 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings):
 
 - Every SQL block in order, with the results shown; the updatable view; the restore failing after `ADD COLUMN … NOT NULL DEFAULT`.
 - Two sessions at read committed: insert/insert (wait on `transactionid`, then `23505` on commit, success on rollback) and restore/insert (`23505`).
-- `delete_article` and `deleteArticle` with psycopg 3.3.10 (`mypy --strict`) and node-postgres 8.23.1 (TypeScript 7.0.2 `--strict`, Node 24); the Find the bug, its fix, and the slug conflict.
+- `delete_article` and `deleteArticle` with psycopg 3.3.10 (`mypy --strict`) and node-postgres 8.23.1 (TypeScript 7.0.2 `--strict`, Node 24); the Find the bug, its fix, and the slug conflict; the fix ported to node-postgres restored 0 comments matching on the returned `Date` (`…52.605Z` for `…52.605103`), 1 with `::text`.
 
 Not checked:
 

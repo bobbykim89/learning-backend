@@ -344,7 +344,7 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings), 
 - Before `VALIDATE`, on old violating rows: an `UPDATE` of another column failed under `NOT NULL … NOT VALID` (`23502`) and `CHECK … NOT VALID` (`23514`), succeeded under a `NOT VALID` foreign key, which failed only when the key changed to a missing parent; new nulls failed with `23502`. After `VALIDATE`, `customer_id` showed as not null. The `0A000` on the reading session. A rewrite gave the primary-key index a new `relfilenode`; `DROP COLUMN` left the heap at 444 MB.
 - The queue block and both runners (psycopg 3.3.10 with `mypy --strict`; node-postgres 8.23.1 with TypeScript 7.0.2 `--strict`, Node 24), with a 3.5 s holder.
 - On 2,000,000 rows: `CREATE INDEX CONCURRENTLY` waited (`wait_event` `virtualxid`) for a repeatable-read transaction that had read only `customers`, and for an open transaction that had updated a row of `orders`; it did not wait for a read committed transaction idle after a `SELECT`, or for one that had written to `customers`. The invalid index after `23505`; `25001` inside a transaction block.
-- The Find the bug and its fix (the fix re-run with both files made by `generate --custom`; a hand-added file absent from the journal was not applied), with Drizzle Kit 0.31.11, drizzle-orm 0.45.4 and node-postgres 8.23.1, under load on 5,000,000 rows; the one-transaction run from `log_statement = all`.
+- The Find the bug and its fix, with Drizzle Kit 0.31.11, drizzle-orm 0.45.4 and node-postgres 8.23.1, under load on 5,000,000 rows; the one-transaction run from `log_statement = all`; the fix re-run on 100,000 rows with both files made by `generate --custom` (a hand-added file absent from the journal was not applied).
 
 Not checked:
 

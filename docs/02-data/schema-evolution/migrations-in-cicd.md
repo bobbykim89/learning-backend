@@ -304,7 +304,7 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster), with Alembic 1.20.
 
 Not checked:
 
-- The `drizzle-kit migrate` CLI run twice concurrently (only `migrate()` was); Prisma's `PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK`, named in its docs.
+- The `drizzle-kit migrate` CLI run twice concurrently (only `migrate()` was); Prisma's `PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK`, named in its docs; its docs calling the 10 s lock timeout not configurable (only the 10 s was observed).
 - `spawnSync` setting `error` on a timeout (Node docs); not run.
 - The version that added `client_connection_check_interval`; per the PostgreSQL 18 docs it works on Linux, macOS, illumos and the BSDs only. Checked on Linux.
 - Kubernetes init containers and jobs, Helm hooks, and platform release phases as places to run the step.

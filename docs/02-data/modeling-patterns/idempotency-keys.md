@@ -105,7 +105,7 @@ COMMIT;
 ```
 
 The draft's answer to "in progress" is a 409, and to a reused key a 422. The
-claim's `claimed_at` is a lease, the owner's right to finish, which a takeover
+claim's `claimed_at` is a [lease](../../06-async-and-distributed/distributed-locks.md), the owner's right to finish, which a takeover
 ends by replacing it. It travels as text: node-postgres turns a `timestamptz` into
 a JS `Date`, which keeps milliseconds, and a fence on that `Date` updated 0 rows
 for the rightful owner (psycopg keeps microseconds). Two sessions in this order,
@@ -321,7 +321,7 @@ and downstream keys, when the request calls other systems.
 - **Does each operation create one row the client names** (an order reference)?
   Then a unique constraint on that row is the key; otherwise a key table.
 - **How long can a client keep retrying** (an offline mobile queue)? Retention must
-  outlast it, or a late retry is a new request; for retries over seconds, a day is generous.
+  outlast it, or a late retry is a new request; for retries within seconds, a day is generous.
 - **Should a retry of a failed request run again, or get the same error?** Again:
   let the key roll back with the failure. Same error: `SAVEPOINT` after the claim,
   `ROLLBACK TO SAVEPOINT` when the work fails, store the error, commit. A retry
@@ -335,7 +335,7 @@ and downstream keys, when the request calls other systems.
   choice here, rejects a client that re-serializes the body between attempts;
   hashing a canonical form accepts it. Hashing per-attempt headers rejects all.
 - **Side effects outside the transaction**, sent twice or never.
-- **Leases** (the takeover age) too long strand keys; too short run slow requests twice.
+- **Takeover age** too long strands keys; too short runs slow requests twice.
 - **Expiry shorter than the retry window**: the late retry creates a second order.
 
 Running cost: a row per request with its response body, an insert and an update per

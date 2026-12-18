@@ -36,12 +36,6 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 
 **Exercises:** [Migration tooling](migration-tooling.md), [Zero-downtime schema changes](zero-downtime-migrations.md), [Dangerous migrations](dangerous-migrations.md), [Backfill strategies](backfill-strategies.md), [Running migrations in CI/CD](migrations-in-cicd.md)
 
-**Done when:**
-
-- The load script records zero failed requests through all three changes, and the slowest request during each change is recorded.
-- One of the changes is first run the obvious way against a copy under the same load, and how long requests were blocked is recorded.
-- The backfill is killed partway, restarted, and finishes without redoing completed rows.
-- Old and new application versions run against the schema at the same time during the rename, and both pass a smoke test.
-- The last migration is rolled back, or rolled forward with a fix, from the job, and the note records which was chosen and why.
+**Done when:** The load script records zero failed requests through all three changes, and the slowest request during each change is recorded. One of the changes is first run the obvious way against a copy under the same load, and how long requests were blocked is recorded. The backfill is killed partway, restarted, and finishes without redoing completed rows. Old and new application versions run against the schema at the same time during the rename, and both pass a smoke test. The last migration is rolled back, or rolled forward with a fix, from the job, and the note records which was chosen and why. For each migration, the note records what the migration tool generated and what was changed by hand before it shipped.
 
 **Result:** _Not built yet._

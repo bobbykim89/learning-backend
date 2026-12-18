@@ -83,6 +83,7 @@ CREATE TRIGGER prices_versioning BEFORE INSERT OR UPDATE OR DELETE ON prices
   FOR EACH ROW EXECUTE FUNCTION prices_versioning();
 GRANT SELECT, INSERT, UPDATE, DELETE ON prices TO app;
 GRANT SELECT ON prices_history TO app;
+REVOKE EXECUTE ON FUNCTION prices_versioning() FROM PUBLIC;  -- else app can attach it to a temp table of its own and forge rows
 ```
 
 As `app` (`SET SESSION AUTHORIZATION` stands in for logging in). The service names
@@ -343,7 +344,7 @@ each migration, and periods in every as-of query.
 
 Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings):
 
-- Every SQL block in order; empty ranges refused; `FOR PORTION OF`, `PERIOD FOR` and `WITH SYSTEM VERSIONING` syntax errors. Logged in as `app`: `current_user` and `session_user` in the trigger; no history from rollbacks; a delete's history row; the temp-table shadowing, and none with `pg_temp` last.
+- Every SQL block in order; empty ranges refused; `FOR PORTION OF`, `PERIOD FOR` and `WITH SYSTEM VERSIONING` syntax errors. Logged in as `app`: `current_user` and `session_user` in the trigger; no history from rollbacks; a delete's history row; the temp-table shadowing, and none with `pg_temp` last; with EXECUTE left to PUBLIC, `app` forged a history row through a temp table's trigger, refused once revoked.
 - Two sessions: the `now()` range error and its absence with `clock_timestamp()`; the as-of result no reader saw; the torn as-of read and the intermediate version; 20 concurrent `UPDATE`s through the trigger, three runs.
 - `price_as_of` with psycopg 3.3.10 (`mypy --strict`, aware and naive `datetime`) and `priceAsOf` with node-postgres 8.23.1 (TypeScript 7.0.2 `--strict`, Node 24); the Find the bug, both fixes inside its transaction, the interleaving and the concurrent runs.
 
