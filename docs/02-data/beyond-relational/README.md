@@ -52,7 +52,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > relational database: JSONB vs normalized columns](../modeling-patterns/jsonb-vs-normalized-columns.md).
 
 > `document-stores.md` covers what read and write settings give a reader; `consistency-models.md` covers the
-> consistency models themselves. The first is the practical view of a document store's settings. See [Phase 6 — Consistency
+> consistency models themselves. See [Phase 6 — Consistency
 > models](../../06-async-and-distributed/consistency-models.md).
 
 ## Section build

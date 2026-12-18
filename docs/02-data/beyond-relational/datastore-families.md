@@ -35,9 +35,9 @@ transactions. PostgreSQL stand-in: a table whose primary key is (partition key, 
 into declarative partitions when large ([Phase 10 — Partitioning within a
 database](../../10-scaling/table-partitioning.md)). The B-tree keeps a partition's keys together, but
 the rows sit in the heap in arrival order: PostgreSQL has no index-organised tables, and `CLUSTER`
-orders the heap once, not for later inserts (measured below). Stops when partition reads fetch scattered
-heap pages faster than memory holds them, when write volume passes one primary, or when several
-datacenters must all take writes with no primary.
+orders the heap once, not for later inserts (measured below). Stops when partitions' scattered heap pages
+no longer fit in memory, so each partition read becomes many disk reads, when write volume passes one
+primary, or when several datacenters must all take writes with no primary.
 
 **Time-series** (InfluxDB, Prometheus, TimescaleDB). Fits: append-mostly points with a timestamp,
 queried as time ranges aggregated into buckets, with old data downsampled and then dropped. InfluxDB 2
@@ -86,7 +86,7 @@ SELECT s, timestamptz '2026-01-01' + m * interval '1 minute',
        20 + 8 * sin(2 * pi() * (m % 1440) / 1440.0) + (hashint4(m * 20 + s) % 100) / 100.0
 FROM generate_series(0, 99999) m, generate_series(1, 20) s
 ORDER BY m, s;
-VACUUM ANALYZE readings;                                     -- 2,000,000 rows, 100 MB
+VACUUM ANALYZE readings;                                     -- 2,000,000 rows, 100 MiB
 
 EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
 SELECT date_trunc('hour', recorded_at) AS hour, avg(value)
@@ -95,15 +95,17 @@ GROUP BY 1 ORDER BY 1;
 --  Parallel Seq Scan on readings … Rows Removed by Filter: 657067 (per worker, 3 processes)
 --  Buffers: shared hit=12815             Execution Time: 33.584 ms
 
-CREATE INDEX readings_recorded_at_brin ON readings USING brin (recorded_at);   -- 24 kB
+CREATE INDEX readings_recorded_at_brin ON readings USING brin (recorded_at);   -- 24 KiB
 -- the same query:
 --  Bitmap Index Scan on readings_recorded_at_brin
 --  Bitmap Heap Scan … Rows Removed by Index Recheck: 11392  Heap Blocks: lossy=256
 --  Buffers: shared hit=258               Execution Time: 8.849 ms
 ```
 
+Sizes in this section come from `pg_size_pretty`, so they are MiB and KiB.
+
 One day's 28,800 readings, as 24 hourly averages: 33.6–35.4 ms and 12,815 buffers without an index (two
-runs), 8.8–8.9 ms and 258–261 buffers with a 24 kB BRIN index. Everything was already in shared buffers,
+runs), 8.8–8.9 ms and 258–261 buffers with a 24 KiB BRIN index. Everything was already in shared buffers,
 so the gap is CPU and pages touched, not disk.
 
 **Retention.** The same rows in a table partitioned by month, against a plain copy, each after a
@@ -113,12 +115,13 @@ so the gap is CPU and pages touched, not disk.
 CREATE TABLE readings_p (LIKE readings) PARTITION BY RANGE (recorded_at);
 CREATE TABLE readings_2026_01 PARTITION OF readings_p FOR VALUES FROM ('2026-01-01') TO ('2026-02-01');
 -- … 2026_02 and 2026_03 the same way; both tables loaded from readings
-DELETE FROM readings_copy WHERE recorded_at < '2026-02-01';   -- 892,800 rows: 269 ms, 92 MB of WAL
-DROP TABLE readings_2026_01;                                  -- 6.6 ms, 42 kB of WAL
+DELETE FROM readings_copy WHERE recorded_at < '2026-02-01';   -- 892,800 rows: 269 ms, 92 MiB of WAL
+DROP TABLE readings_2026_01;                                  -- 6.6 ms, 42 KiB of WAL
 ```
 
-After the `DELETE` the copy was still 100 MB on disk: the space is reusable after `VACUUM`, not
-returned. Dropping the partition removed its file.
+After the `DELETE` the copy was still 100 MiB on disk: the space is reusable after `VACUUM`, not
+returned. That holds here because the deleted rows were at the front of the table ([Object
+storage](object-storage.md) measured both ends). Dropping the partition removed its file.
 
 **Partition reads.** The wide-column stand-in, 1,000 devices reporting once a minute for 200 minutes,
 stored in arrival order:
@@ -135,6 +138,7 @@ VACUUM ANALYZE readings_by_device;
 EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM readings_by_device WHERE device_id = 42;
 --  Bitmap Heap Scan … Heap Blocks: exact=200        (200 rows)
 CLUSTER readings_by_device USING readings_by_device_pkey;
+ANALYZE readings_by_device;
 --  the same query: Index Scan, 8 buffers in all, index pages included
 ```
 
@@ -142,7 +146,7 @@ One device's 200 rows sat on 200 heap pages (204 buffers with the index); after 
 all, in two runs. After 200 more minutes arrived the same way, its 400 rows were on 204 heap pages:
 `CLUSTER` does not hold.
 
-**Graph:** 100,000 users, each following 20 others chosen by hash (1,999,802 distinct edges, 165 MB with
+**Graph:** 100,000 users, each following 20 others chosen by hash (1,999,802 distinct edges, 165 MiB with
 the primary key). Everyone within `k` hops of user 1:
 
 ```sql
@@ -231,9 +235,9 @@ time-bucketed query) where SQL needs a recursive CTE or a rollup job. At the vol
 built for, the stand-in is not an option: one primary is a ceiling, not a tuning problem.
 
 **The case for the PostgreSQL stand-in.** With everything in memory, the measured stand-ins answered in
-milliseconds at millions of rows: a day of readings in 9 ms with a 24 kB index, a month of retention in
+milliseconds at millions of rows: a day of readings in 9 ms with a 24 KiB index, a month of retention in
 7 ms, three hops in 7 ms. The data stays next to the rest of the system's data, so it can be joined to
-users or articles, kept consistent in one transaction, and backed up with everything else. No second
+users or articles, kept in step in one transaction, and backed up with everything else. No second
 store means no sync pipeline, no second on-call skill, and no drift between two copies.
 
 Recommendation, given those cases: start with the stand-in, and record the figure (rows a second, hops,
@@ -255,7 +259,7 @@ when the data merely has the family's shape.
   store such as Cassandra. If a write must see the current value first (balances, stock, uniqueness),
   last-write-wins loses updates unless every such write uses the lightweight transactions: keep a single
   primary, or use distributed SQL.
-- **Must this data be joined or kept consistent with the rest of the system's data?** Yes: the stand-in
+- **Must this data be joined or kept in step with the rest of the system's data?** Yes: the stand-in
   avoids a sync pipeline and its drift. If it is isolated (metrics nobody joins), a second store costs
   less coupling.
 
@@ -264,7 +268,7 @@ when the data merely has the family's shape.
 - **Averages of averages** in hand-made rollups (Find the bug).
 - **BRIN losing its order** when old time ranges are backfilled or updated ([Other index
   types](../performance/index-types.md)).
-- **`DELETE` for retention:** a write of every expired row to the WAL (92 MB for 892,800 rows here), and
+- **`DELETE` for retention:** a write of every expired row to the WAL (92 MiB for 892,800 rows here), and
   a table that does not shrink.
 - **Frontier explosion:** a traversal one hop deeper is roughly twenty times the work on this graph.
 - **Cardinality in a time-series store:** a tag with unbounded values (a user id, a request id) creates

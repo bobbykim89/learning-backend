@@ -22,7 +22,7 @@ is the common interface; MinIO and others implement it. Its semantics differ fro
   answer 409 (docs). This is [optimistic concurrency](../transactions-and-concurrency/optimistic-vs-pessimistic-locking.md)
   on one key; nothing spans two keys.
 - **Versioning**, per bucket. Every write keeps the previous version; a plain `DELETE` adds a *delete
-  marker* that hides the object; any version can be read or deleted by id. Every version is billed (docs).
+  marker* that hides the object; any version can be read by id, or deleted by id (docs). Every version is billed (docs).
 
 **Consistency** (terms as in [Phase 6 — Consistency models](../../06-async-and-distributed/consistency-models.md)).
 The S3 User Guide states strong read-after-write consistency for object `PUT` and `DELETE`, listings
@@ -151,7 +151,7 @@ export async function updateJson(
 ```
 
 In both runtimes a second `put_if_absent` on an invoice returned false and kept the first body. In a
-fixed order, B read the manifest, A read and wrote it, then B wrote: a plain `PutObject` erased A's
+fixed order, A and B read the manifest, A wrote, then B wrote: a plain `PutObject` erased A's
 entry, while `update_json` got 412, read again and wrote both entries on its second attempt. With eight
 Python threads appending 25 entries each (two runs), a plain read-modify-write kept 33 and 50 of the
 200; `update_json` (`attempts=100`) kept 200, after 257 and 279 attempts. Eight concurrent `If-None-Match`

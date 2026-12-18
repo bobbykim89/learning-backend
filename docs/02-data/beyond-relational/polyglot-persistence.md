@@ -257,7 +257,7 @@ skills, metrics and access rules. This section measured how far one machine goes
 - full-text search with a median of 0.71–0.77 ms at the client;
 - HNSW vector search at recall 0.98–1.00 in 0.5–0.7 ms over 100,000 vectors;
 - documents as `jsonb`;
-- hundreds of thousands of key lookups a second on one machine (on tmpfs, without disk flushes).
+- hundreds of thousands of key lookups a second on one machine (with the data in memory).
 
 Queues with `SKIP LOCKED` ([Phase 6 — Task queues](../../06-async-and-distributed/task-queue-libraries.md))
 and `LISTEN/NOTIFY` stretch it further. Each store not added saves all of the operating cost above.

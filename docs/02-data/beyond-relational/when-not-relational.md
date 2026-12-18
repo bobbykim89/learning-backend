@@ -28,7 +28,9 @@ The guarantees cost more than they give in four cases. Each comes with the test 
    batching, indexing review and a larger instance; or writes that must be accepted in several regions
    at once. The relational answers are sharding ([Phase 10 — Sharding](../../10-scaling/sharding.md))
    and distributed SQL ([Phase 10 — Distributed SQL](../../10-scaling/distributed-sql.md)); the other
-   answer is a store partitioned by key from the start.
+   answer is a store partitioned by key from the start. (Here "partition" means placement across
+   machines; PostgreSQL's table partitioning is a different thing, as defined in [Datastore
+   families](datastore-families.md).)
 2. **Every access is by one key, at very high scale.** Each read and write names a single key (a
    session, a cart, a device's last state), nothing queries across keys, and no transaction spans two.
    The planner, joins and multi-row transactions go unused but are still paid for. A key-value or

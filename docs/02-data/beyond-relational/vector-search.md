@@ -133,7 +133,7 @@ SET ivfflat.probes = 10;                         -- and 1, 40
   identical copy, all ten results were at cosine distance 0.78 or more, the true ones from 0.32.
 - **Build time and memory.** HNSW took 30.3 s with the default `maintenance_work_mem` (64 MB), after
   "hnsw graph no longer fits into maintenance_work_mem after 28355 tuples", and 11.25–12.96 s over six
-  builds with 1 GB. The index is 195 MB, more than the table. IVFFlat built in 1.5 s, 157 MB. An HNSW
+  cosine builds with 1 GB. The index is 195 MB, more than the table. IVFFlat built in 1.5 s, 157 MB. An HNSW
   index on `embedding::halfvec(384)` was 112 MB, built in 9.7 s; its recall was not measured.
 - **Writes.** Inserting 20,000 rows took 0.16 s into a table without an index and 25.1 s into one whose
   HNSW index was created empty and grew to 20,000 nodes: each insert walks the graph to link the new
@@ -293,7 +293,7 @@ k-NN). Filtering is planned with the vector search: OpenSearch, on the same data
 recall at 1.000 in 1.7 ms under the tenant filter, where pgvector's default plan gave 0.623–0.636 in
 9.3–9.7 ms. Such stores offer quantization and disk-resident indexes, build on their own nodes, shard,
 and some combine keyword and vector ranking in one query (from memory; only OpenSearch was run). The
-costs are those in [Full-text search](full-text-search.md): a second store and a sync pipeline, with
+costs are those in [Polyglot persistence](polyglot-persistence.md): a second store and a sync pipeline, with
 lag and drift. A new model means re-embedding in either.
 
 Recommendation, given those cases: keep embeddings in PostgreSQL while the index fits in memory, above
@@ -341,7 +341,7 @@ Checked in this session on `pgvector/pgvector:pg18` (PostgreSQL 18.7, pgvector 1
 `opensearchproject/opensearch:3.10.1` (k-NN plugin 3.10.1.0), Python 3.14.8 with psycopg 3.3.10 and
 pgvector 0.5.1 (`mypy --strict`), Node 24 with pg 8.23.1 and pgvector 0.3.1 (`tsc --strict`):
 
-- The setup (one checksum in two databases), every figure above, six HNSW and two IVFFlat builds, the
+- The setup (one checksum in two databases), every figure above, six cosine HNSW and two IVFFlat builds, the
   plans, and the defaults (`ef_search` 40, `strict_order`, 20,000, `probes` −1, IVFFlat scans off).
 - Operator rank equality on unit vectors; 1,544 bytes a vector; the errors for `vector(2001)`,
   `halfvec(4001)` and `vector(16001)`; both snippets; the Find the bug and fix on 101 queries.

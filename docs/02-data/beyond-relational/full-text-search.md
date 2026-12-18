@@ -98,8 +98,8 @@ times after 5 warm-up runs; ranges are over three runs of the set, after a first
 | Size on disk (10⁶ bytes) | 21.6 MB: table 17.2 MB (the stored `tsvector`s 7.8 MB), GIN 4.3 MB | 9.5 MB, including the original text |
 | Load | `COPY` 1.6 s, GIN build 0.19 s | bulk and refresh 1.7 s |
 | Latency at the client, all 20 queries | median 0.71–0.77 ms, p95 1.26–1.38 ms | median 1.88–2.01 ms, p95 2.87–3.04 ms |
-| Four broad queries (1,077–2,302 matches) | 4.2–5.0 ms | 1.8–2.5 ms |
-| Ten copies of the corpus (a 173 MB table), `function` (21,300 matches) | 55.8 ms | 3.1 ms |
+| Four broad queries (1,098–2,294 matches in PostgreSQL) | 4.2–5.0 ms | 1.8–2.5 ms |
+| Ten copies of the corpus (a 151 MiB table), `function` (21,300 matches) | 55.8 ms | 3.1 ms |
 
 - **Matches** were close, not equal, as stemmers and stop words differ: `http server` 71 against 97.
 - **Top ten.** For the 16 queries with ten or more matches in both, the top tens shared 0.61 of their
@@ -261,7 +261,7 @@ connections and never answered, the worker sat idle in transaction until the cli
 `VACUUM` left 100 updated `sections` rows "dead but not yet removable", and a second worker's `DELETE`
 waited on the queue rows' locks. The `DELETE` takes the whole backlog: a bulk `UPDATE` of 2,000 rows
 queued 2,000 (one trigger insert each), all indexed in one 0.72 s transaction. Production needs a client
-timeout, a bounded batch, and vacuuming of a queue that every write churns.
+timeout far shorter than the default 10 s, a bounded batch, and vacuuming of a queue that every write churns.
 
 </details>
 
@@ -293,7 +293,7 @@ must leave the primary, and feed it from an outbox or CDC, not from dual writes.
 - **Do users judge the result order, and misspell?** Yes: a search engine (BM25, boosts, synonyms,
   fuzzy matching). An admin lookup or a filter by words: PostgreSQL's ranking is enough.
 - **Do common queries match tens of thousands of documents?** Yes: PostgreSQL ranks every match (55.8 ms
-  at 21,300 here, growing with the count); a search engine. At 1,077–2,302 matches it took 4.2–5.0 ms,
+  at 21,300 here, growing with the count); a search engine. At 1,098–2,294 matches it took 4.2–5.0 ms,
   in the hundreds under 2 ms: PostgreSQL, if that fits the latency budget.
 - **Must a writer see their own change in search at once?** Yes: PostgreSQL, or a UI that waits for the
   change to reach the engine or patches it into the results; behind an outbox the save never calls the

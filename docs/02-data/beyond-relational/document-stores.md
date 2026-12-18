@@ -201,7 +201,7 @@ ran `$inc` on article `a5` in a transaction; S2 did the same in another and fail
 and GSI reads always are: DynamoDB Local refused `ConsistentRead` on `GSI1`. An emulator shows no
 replication lag, so staleness rests on the docs. The MongoDB replica set reported read concern `local`
 and write concern `{w: "majority"}`, both implicit defaults; `{w: 1}` is acknowledged by the primary
-alone. A write not yet on a majority is rolled back if its primary fails and another member is elected
+alone. A write not yet on a majority can be rolled back if its primary fails and another member is elected
 (`rs.stepDown()` first waits for a secondary to catch up). `local` reads can return such a write
 whatever its write concern; `majority` reads cannot (docs).
 
@@ -299,8 +299,8 @@ the fourth bullet below: measure MongoDB's per-field writes on its own disks bef
   reference them (a second read, `$lookup`, or user items by `BatchGetItem`) or keep them relational;
   copies must all be rewritten. Frozen at publish: embed. A rule over a few items fits either store: a
   MongoDB unique index on `slug` refused a duplicate (`E11000`; on a sharded collection, only if the
-  index starts with the shard key, docs), and on DynamoDB a `SLUG#<slug>` item put with
-  `attribute_not_exists(PK)` in the same transaction cancelled a second article (both run locally). Many
+  index starts with the shard key, docs), and on DynamoDB Local a `SLUG#<slug>` item put with
+  `attribute_not_exists(PK)` in the same transaction cancelled a second article. Many
   rows, or rules across tables (foreign keys): PostgreSQL.
 - **Are large documents edited a part at a time, often?** Yes: PostgreSQL rewrites the whole value per
   edit (Part C), so the edited part belongs in rows; DynamoDB charges the whole item (docs; 295 units on
@@ -318,7 +318,7 @@ the fourth bullet below: measure MongoDB's per-field writes on its own disks bef
   write sharding spreads it over several keys.
 - **Stale index reads.** A write followed by a GSI query may miss it: "within a fraction of a second,
   under normal conditions", longer in failures (docs).
-- **Rolled-back writes.** A MongoDB write not yet on a majority vanishes when a failed primary is
+- **Rolled-back writes.** A MongoDB write not yet on a majority can vanish when a failed primary is
   replaced, and default `local` reads may already have returned it (docs; [Phase 6 — Consistency
   models](../../06-async-and-distributed/consistency-models.md)). The wait for `majority` writes was not
   measured.
