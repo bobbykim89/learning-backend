@@ -24,27 +24,31 @@ over machines.
 
 **Wide-column** (Cassandra, ScyllaDB, HBase, Bigtable). Rows are grouped by a partition key, sorted
 within the partition by clustering columns, and each query reads one partition, as in DynamoDB.
-Cassandra's docs: "In Cassandra, data modeling is query-driven", "joins are not supported", and data "is
-duplicated across multiple tables", one per query. Writes go to a log-structured merge tree ([Phase 11 —
-Database internals](../../11-advanced/database-internals.md)), every replica can accept a write,
-consistency is chosen per operation (`ONE`, `QUORUM`, `ALL`, `LOCAL_QUORUM`), and concurrent updates
-resolve by "last write wins" on timestamps. Gives up: joins, ad-hoc queries, uniqueness, and safe
-read-modify-write, except through Cassandra's slower lightweight transactions. PostgreSQL stand-in: a
-table whose primary key is (partition key, clustering key), which keeps each partition's rows together
-in a B-tree, partitioned by range or hash when large ([Phase 10 — Partitioning within a
-database](../../10-scaling/table-partitioning.md)). Stops when write volume passes one primary, or when
-several datacenters must all take writes with no primary.
+"Partition" here is the store's unit of placement (the rows sharing a partition key), not PostgreSQL's
+declarative partitioning. Cassandra's docs: "In Cassandra, data modeling is query-driven", "joins are
+not supported", and data "is duplicated across multiple tables", one per query. Writes go to a
+log-structured merge tree ([Phase 11 — Database internals](../../11-advanced/database-internals.md)),
+every replica can accept a write, consistency is chosen per operation (`ONE`, `QUORUM`, `ALL`,
+`LOCAL_QUORUM`), and concurrent updates resolve by "last write wins" on timestamps. Gives up: joins,
+ad-hoc queries, uniqueness, and safe read-modify-write, except through Cassandra's slower lightweight
+transactions. PostgreSQL stand-in: a table whose primary key is (partition key, clustering key), split
+into declarative partitions when large ([Phase 10 — Partitioning within a
+database](../../10-scaling/table-partitioning.md)). The B-tree keeps a partition's keys together, but
+the rows sit in the heap in arrival order: PostgreSQL has no index-organised tables, and `CLUSTER`
+orders the heap once, not for later inserts (measured below). Stops when partition reads fetch scattered
+heap pages faster than memory holds them, when write volume passes one primary, or when several
+datacenters must all take writes with no primary.
 
 **Time-series** (InfluxDB, Prometheus, TimescaleDB). Fits: append-mostly points with a timestamp,
-queried as time ranges aggregated into buckets, with old data downsampled and then dropped. InfluxDB
-indexes tags and not fields, and a series is "a unique combination of measurement and tag set"; the
-count of distinct series (cardinality) is what such a store has to keep small. Gives up: updates to
-single points, joins, and constraints. PostgreSQL stand-in: a BRIN index on the time column (how BRIN
-works and decays is [Other index types](../performance/index-types.md)), partitions by time so that
-retention drops whole partitions, and rollup tables ([Phase 4 —
-Precomputation](../../04-caching-and-performance/precomputation.md)). TimescaleDB packages those ideas
-as a PostgreSQL extension. Stops when the ingest rate passes one primary, or when storage needs the
-compression a columnar time-series engine gives.
+queried as time ranges aggregated into buckets, with old data downsampled and then dropped. InfluxDB 2
+with its TSM storage indexes tags and not fields, and its docs define a series key as "a unique
+combination of measurement and tag set"; the count of distinct series (cardinality) is what such a store
+has to keep small. Gives up: updates to single points, joins, and constraints. PostgreSQL stand-in: a
+BRIN index on the time column (how BRIN works and decays is [Other index
+types](../performance/index-types.md)), partitions by time so that retention drops whole partitions, and
+rollup tables ([Phase 4 — Precomputation](../../04-caching-and-performance/precomputation.md)).
+TimescaleDB packages those ideas as a PostgreSQL extension. Stops when the ingest rate passes one
+primary, or when storage needs the compression a columnar time-series engine gives.
 
 **Graph** (Neo4j, Amazon Neptune). Fits: entities joined many-to-many, queried by following edges to a
 depth not known in advance: recommendations, fraud rings, dependency and permission graphs. Neo4j's docs
@@ -116,6 +120,28 @@ DROP TABLE readings_2026_01;                                  -- 6.6 ms, 42 kB o
 After the `DELETE` the copy was still 100 MB on disk: the space is reusable after `VACUUM`, not
 returned. Dropping the partition removed its file.
 
+**Partition reads.** The wide-column stand-in, 1,000 devices reporting once a minute for 200 minutes,
+stored in arrival order:
+
+```sql
+CREATE TABLE readings_by_device (
+  device_id int NOT NULL, recorded_at timestamptz NOT NULL, payload text NOT NULL,
+  PRIMARY KEY (device_id, recorded_at)
+);
+INSERT INTO readings_by_device
+SELECT d, timestamptz '2026-01-01' + m * interval '1 minute', repeat('x', 100)
+FROM generate_series(1, 200) m, generate_series(1, 1000) d ORDER BY m, d;
+VACUUM ANALYZE readings_by_device;
+EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM readings_by_device WHERE device_id = 42;
+--  Bitmap Heap Scan … Heap Blocks: exact=200        (200 rows)
+CLUSTER readings_by_device USING readings_by_device_pkey;
+--  the same query: Index Scan, 8 buffers in all, index pages included
+```
+
+One device's 200 rows sat on 200 heap pages (204 buffers with the index); after `CLUSTER`, 8 buffers in
+all, in two runs. After 200 more minutes arrived the same way, its 400 rows were on 204 heap pages:
+`CLUSTER` does not hold.
+
 **Graph:** 100,000 users, each following 20 others chosen by hash (1,999,802 distinct edges, 165 MB with
 the primary key). Everyone within `k` hops of user 1:
 
@@ -142,11 +168,12 @@ WITH RECURSIVE reach(id, depth) AS (
 
 Four hops reached 80% of the graph. The frontier grows about twentyfold a hop until it covers every
 node, whatever engine walks it: that is a property of a random graph with 20 edges per node, and a real
-social graph differs. `UNION` discards a row equal to any earlier one, but `(id, depth)` makes the same
-user at another depth a new row, so some users were expanded more than once (186,348 rows for 100,000
-users). With `id` alone and no depth bound, the same query visited each user once and returned 100,000
-in 454–458 ms. Each step was a nested loop with one index-only scan of `follows_pkey` per frontier row;
-a graph database's claim is a cheaper step, which was not measured here.
+social graph differs. With `depth` in the row, a user reached at two depths is expanded twice (186,348
+rows for 100,000 users; why `UNION` allows it is in [Hierarchies and recursive
+queries](../modeling-patterns/hierarchies-and-recursive-queries.md)); with `id` alone and no bound, the
+query returned 100,000 in 454–458 ms. Each step was a nested loop with one index-only scan of
+`follows_pkey` per frontier row. What a graph database offers is a cheaper step, not a smaller frontier;
+that was not measured here.
 
 ### Find the bug
 
@@ -221,8 +248,9 @@ when the data merely has the family's shape.
 - **Does time-stamped data arrive faster than one primary ingests it, or in millions of distinct
   series?** Yes: a time-series database. If ingest fits one primary: BRIN, partitions by time and
   rollups, or TimescaleDB inside PostgreSQL.
-- **Are path queries the main workload, and deeper than three hops?** Yes: a graph database and its
-  query language. Occasional traversals of a few hops: an edge table with `WITH RECURSIVE`.
+- **Are path queries the main workload, and deep enough that the per-step cost dominates?** Yes: a graph
+  database and its query language, for cheaper steps (the frontier is the same). Occasional traversals
+  of a few hops (three took 7 ms on this graph): an edge table with `WITH RECURSIVE`.
 - **Must several datacenters accept writes, and is last-write-wins acceptable?** Both yes: a wide-column
   store such as Cassandra. If a write must see the current value first (balances, stock, uniqueness),
   last-write-wins loses updates unless every such write uses the lightweight transactions: keep a single
@@ -255,6 +283,8 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster on tmpfs, default se
   block in a fresh database took 43.9 ms without the index, its first query after loading.
 - `DELETE` against `DROP TABLE` on a partition, each after `CHECKPOINT`, with WAL from
   `pg_current_wal_lsn`.
+- The partition-read block in two fresh databases (once as shown, once with `COSTS OFF, TIMING OFF`),
+  and 200 more minutes inserted after `CLUSTER` in the first (400 rows on 204 heap pages).
 - The graph setup; 2 to 5 hops and the unbounded variant, twice each with
   `max_parallel_workers_per_gather = 0`.
 - The Find the bug and its fix, substituted, on one generated day: per hour 2,000 requests at 120–139 ms
@@ -262,8 +292,9 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster on tmpfs, default se
 
 Not checked:
 
-- Cassandra (consistency levels, last write wins, query-driven modeling), InfluxDB (tags, fields,
-  series) and Neo4j (relationships stored with nodes): from their docs, read 2026-12-18; none was run.
+- Cassandra (consistency levels, last write wins, query-driven modeling), InfluxDB 2 with TSM (tags,
+  fields, series keys) and Neo4j (relationships stored with nodes): from their docs, read 2026-12-18;
+  none was run.
 - That a graph database's step is cheaper than an index probe, and that time-series engines compress
   better than PostgreSQL: claims, not measured.
 - TimescaleDB; Cassandra's lightweight transactions; graph databases scaling out less easily; the

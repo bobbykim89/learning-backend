@@ -62,32 +62,37 @@ needs. This history is from memory.
 
 The ceiling of one primary, measured with `pgbench` on PostgreSQL 18.7. The setup: an AMD Ryzen 7 5800X
 (8 cores, 16 threads), default settings (`shared_buffers` 128 MB, `synchronous_commit` on), the data
-directory on tmpfs, clients on the same machine over the Unix socket, prepared statements, 15 s per run,
-two runs each. Key lookups are `pgbench -S` against `pgbench_accounts` at scale 10 (1,000,000 rows);
-inserts are a custom script against a table with a primary key and one secondary index:
+directory on tmpfs, clients on the same machine over the Unix socket, `-M prepared`, two runs each (15
+s, 10 s for the counters). Setup, once, after `pgbench -i -s 10` (1,000,000 rows in `pgbench_accounts`):
 
 ```sql
--- pgbench -S, per transaction:
-\set aid random(1, 100000 * :scale)
-SELECT abalance FROM pgbench_accounts WHERE aid = :aid;
-
--- inserts, per transaction:
 CREATE TABLE events (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, user_id bigint NOT NULL,
                      kind text NOT NULL, at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX ON events (user_id, at);
+CREATE TABLE counters (article_id bigint PRIMARY KEY, views bigint NOT NULL);
+INSERT INTO counters SELECT g, 0 FROM generate_series(1, 1000) g;
+```
+
+The per-transaction scripts, one file each (`TRUNCATE events` before each insert run):
+
+```sql
+-- lookups: pgbench -S, the built-in script
+\set aid random(1, 100000 * :scale)
+SELECT abalance FROM pgbench_accounts WHERE aid = :aid;
+-- insert.sql
 \set uid random(1, 1000000)
 INSERT INTO events (user_id, kind) VALUES (:uid, 'view');
-
--- a counter, per transaction, on one hot row of 1,000 (spread: article_id = random(1, 1000)):
-CREATE TABLE counters (article_id bigint PRIMARY KEY, views bigint NOT NULL);
+-- batch.sql: 100 rows per commit
+INSERT INTO events (user_id, kind) SELECT 1 + (random() * 999999)::bigint, 'view' FROM generate_series(1, 100);
+-- hot.sql: one counter row; spread.sql: \set a random(1, 1000) and article_id = :a
 UPDATE counters SET views = views + 1 WHERE article_id = 1;
 ```
 
-| Clients | Key lookups per second | Single-row inserts per second (each its own commit) |
-|---|---|---|
-| 1 | 45,345–47,325 | 36,601–36,890 |
-| 8 | 265,730–266,572 | 180,607–180,684 |
-| 16 | 455,879–458,059 | 202,786–203,028 |
+| Clients | Key lookups per second | Single-row inserts per second | Rows per second, 100 per commit |
+|---|---|---|---|
+| 1 | 45,156–46,032 | 34,852–35,372 | 280,200–280,800 |
+| 8 | 248,688–251,461 | 176,037–178,764 | 709,300–712,700 |
+| 16 | 447,705–447,938 | 200,666–200,995 | 652,000–656,800 |
 
 What these numbers do and do not say:
 
@@ -96,16 +101,17 @@ What these numbers do and do not say:
 - **There is no network.** By arithmetic, not measured: a client 1 ms away waits at least 1 ms per
   statement, so one connection does at most about a thousand a second, and the server's rate needs that
   many more connections.
-- **The writes were spread over many rows.** Updates to one hot row queue on its lock:
-  `views = views + 1` on a single row ran at 34,033–34,058 a second with 1 client and 40,987–41,169 with 16, against
-  205,441–206,342 when spread over 1,000 rows.
+- **The writes were spread over many rows.** Updates to one hot row queue on its lock: `hot.sql` ran at
+  33,908–33,933 a second with 1 client and 39,423–39,938 with 16, against 203,002–203,035 for
+  `spread.sql` with 16.
 - **The data fits in memory.** 1,000,000 accounts and the `events` table stayed in the buffer cache. A
   working set larger than RAM turns lookups into disk reads.
 - **`pgbench` shared the CPU** with the server; what that cost the server was not measured.
 
 So one machine of this size served hundreds of thousands of key lookups a second and, without disk
-flushes, around two hundred thousand single-row commits. A system whose measured peak is a few thousand
-key lookups a second is two orders of magnitude below that, and case 2 is not its case.
+flushes, around two hundred thousand single-row commits, or several hundred thousand rows a second in
+batches of 100. A system whose measured peak is a few thousand key lookups a second is two orders of
+magnitude below that, and case 2 is not its case.
 
 Classifying the data of one content platform against the four cases:
 
@@ -115,7 +121,7 @@ Classifying the data of one content platform against the four cases:
 | Article view counts, 2,000 increments a second at peak | none, if batched (below) | PostgreSQL, or [a counter in Redis](../../04-caching-and-performance/redis-fundamentals.md) if it must be in memory |
 | Login sessions | 2, but at a scale one primary serves | PostgreSQL or Redis; the scale does not force a move |
 | Raw webhook payloads kept 30 days | 3 | a `jsonb` column, or object storage |
-| Device telemetry, 50,000 points a second, queried by time | 1, if sustained after batching | a time-series store, or a partitioned table ([families](datastore-families.md)) |
+| Device telemetry, 50,000 points a second, queried by time | none at this rate: a quarter of the single-row rate here, and batches go higher | a table partitioned by time; a time-series store if it grows past a ceiling measured on its own disks ([families](datastore-families.md)) |
 
 The view counter is the trap in that table. 2,000 increments a second is far below the hot-row rate
 measured here, but that was on tmpfs. An update holds the row's lock until its commit is flushed, so on
@@ -185,8 +191,8 @@ single primary's ceiling, connection management, vacuum, and migrations.
 Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings, data directory on tmpfs,
 pgbench 18.7 on the same host):
 
-- The six `pgbench` configurations and the four counter configurations, two runs each, with the scripts
-  shown; `max_connections` 100.
+- The setup and scripts exactly as shown, run in a fresh cluster: lookups, single-row and batched
+  inserts at 1, 8 and 16 clients, and both counters at 1 and 16, two runs each; `max_connections` 100.
 
 Not checked:
 
