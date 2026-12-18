@@ -250,7 +250,7 @@ SELECT string_agg(name, ' > ' ORDER BY depth DESC) FROM crumbs WHERE NOT is_cycl
 --  node 13 > node 98 > node 782 > node 6250 > node 50000
 ```
 
-It returned in 0.4 ms with the cycle in place. The breadcrumb is now short of the
+It returned in 0.46 ms with the cycle in place. The breadcrumb is now short of the
 root, which is the data's fault; `bool_or(is_cycle)` over the same CTE returned
 true, so the page can log it. On the tree without the cycle the result is
 unchanged.
@@ -282,9 +282,10 @@ Ancestor queries scan a range (1.2 ms here, against 0.007 ms for a closure table
 
 **The case for a closure table.** The fastest reads in both directions, plain
 b-tree indexes, and concurrent inserts in different subtrees did not wait for
-each other. **Against:** storage of every node times its depth (307,202 rows for
-50,000 nodes), moves that rewrite the subtree times its ancestors, and a second
-table to maintain in the same transaction as every change to `parent_id`.
+each other. **Against:** storage of each node's depth plus one, summed
+(307,202 rows for 50,000 nodes), moves that rewrite the subtree times its
+ancestors, and a second table to maintain in the same transaction as every
+change to `parent_id`.
 
 Recommendation, given those cases: start with an adjacency list and
 `WITH RECURSIVE`, with a `CYCLE` guard and serialized moves. Add a path or a

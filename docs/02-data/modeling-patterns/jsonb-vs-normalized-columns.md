@@ -30,15 +30,13 @@ vary per row without migrations.
   planner guesses at a condition on a field inside a document unless it is given
   expression statistics.
 - **Constraints reach only part of it.** Top-level scalars can get a unique
-  index, a check, or a foreign key through a generated column; elements of a
-  nested array cannot be referenced or made unique across rows.
+  index, a check, or a foreign key through a generated column. An element of a
+  nested array cannot hold a foreign key, and making it unique across rows takes
+  an exclusion constraint and an extension.
 
-What JSONB is as a type, its operators and GIN indexing, is
-[Data types that matter](../relational-fundamentals/data-types.md);
-normalization in general is
-[Relational modeling](../relational-fundamentals/relational-modeling.md); N+1 and
-eager loading are [The N+1 problem](../orms-and-access-layers/n-plus-one.md);
-resolvers and DataLoader are [Phase 5 — GraphQL](../../05-api-design/graphql-basics.md).
+JSONB as a type, its operators and GIN indexing: [Data types that matter](../relational-fundamentals/data-types.md).
+Normalization: [Relational modeling](../relational-fundamentals/relational-modeling.md). N+1 and eager loading:
+[The N+1 problem](../orms-and-access-layers/n-plus-one.md). Resolvers and DataLoader: [Phase 5 — GraphQL](../../05-api-design/graphql-basics.md).
 
 ## Why it exists (what came before)
 
@@ -51,24 +49,16 @@ choose per entity rather than per database. This history is from memory.
 ## Smallest example
 
 PostgreSQL 18.7, one fresh database, default settings. 5,000 articles of 40
-blocks each, stored both ways; block bodies are hex strings that do not compress:
+blocks each, stored both ways; block bodies are hex strings that do not compress
+(a compressible variant is under Reading a page):
 
 ```sql
 CREATE TABLE authors (id bigint PRIMARY KEY, name text NOT NULL);
 INSERT INTO authors SELECT i, 'author ' || i FROM generate_series(1, 200) i;
-CREATE TABLE articles (
-  id        bigint PRIMARY KEY,
-  title     text   NOT NULL,
-  status    text   NOT NULL,
-  author_id bigint NOT NULL REFERENCES authors
-);
-CREATE TABLE blocks (
-  id         bigint PRIMARY KEY,
-  article_id bigint NOT NULL REFERENCES articles,
-  position   int    NOT NULL,
-  kind       text   NOT NULL,
-  body       text   NOT NULL
-);
+CREATE TABLE articles (id bigint PRIMARY KEY, title text NOT NULL, status text NOT NULL,
+                       author_id bigint NOT NULL REFERENCES authors);
+CREATE TABLE blocks (id bigint PRIMARY KEY, article_id bigint NOT NULL REFERENCES articles,
+                     position int NOT NULL, kind text NOT NULL, body text NOT NULL);
 CREATE INDEX ON blocks (article_id, position);
 INSERT INTO articles
 SELECT i, 'Article ' || i, CASE WHEN i % 100 = 0 THEN 'draft' ELSE 'published' END, 1 + i % 200
@@ -77,7 +67,6 @@ INSERT INTO blocks
 SELECT (a - 1) * 40 + p, a, p, CASE WHEN p % 10 = 1 THEN 'heading' ELSE 'paragraph' END,
        (SELECT string_agg(md5(a || '.' || p || '.' || w), ' ') FROM generate_series(1, 8) w)
 FROM generate_series(1, 5000) a, generate_series(1, 40) p ORDER BY a, p;
-
 CREATE TABLE article_docs (id bigint PRIMARY KEY, doc jsonb NOT NULL);
 INSERT INTO article_docs
 SELECT a.id, jsonb_build_object('title', a.title, 'status', a.status,
@@ -122,10 +111,8 @@ For the table, each statement ran twice in its own rolled-back transaction, afte
 
 ```sql
 BEGIN;
-EXPLAIN (ANALYZE, WAL)
-UPDATE article_docs SET doc = jsonb_set(doc, '{title}', to_jsonb('Retitled ' || id)) WHERE id <= 1000;
-EXPLAIN (ANALYZE, WAL)
-UPDATE article_docs SET doc = jsonb_set(doc, '{blocks,3,body}', '"edited"') WHERE id <= 1000;
+EXPLAIN (ANALYZE, WAL) UPDATE article_docs SET doc = jsonb_set(doc, '{title}', to_jsonb('Retitled ' || id)) WHERE id <= 1000;
+EXPLAIN (ANALYZE, WAL) UPDATE article_docs SET doc = jsonb_set(doc, '{blocks,3,body}', '"edited"') WHERE id <= 1000;
 EXPLAIN (ANALYZE, WAL) UPDATE articles SET title = 'Retitled ' || id WHERE id <= 1000;
 EXPLAIN (ANALYZE, WAL) UPDATE blocks SET body = 'edited' WHERE article_id <= 1000 AND position = 4;
 ROLLBACK;
@@ -139,11 +126,10 @@ ROLLBACK;
 | `blocks.body`, one block | 8,123 | 127 | 3.2 ms |
 
 The first run after a checkpoint logs each page it touches in full (1,001
-full-page images for the 1,000 blocks); the second ran straight after, with those
-pages already logged, and its block updates were all HOT updates (the new version
-fitted on the same page). Whichever field changed, a document update wrote about
-14.5 kB of WAL, a little more than the 13.2 kB value, and every replica and WAL
-archive receives it. The old chunks stay in the TOAST table until `VACUUM`
+full-page images for the 1,000 blocks); the second ran straight after, and its
+block updates were all HOT (the new version fitted on the same page). Whichever
+field changed, a document update wrote about 14.5 kB of WAL, a little more than
+the 13.2 kB value, and every replica and WAL archive receives it. The old chunks stay in the TOAST table until `VACUUM`
 ([MVCC and VACUUM](../transactions-and-concurrency/mvcc-and-vacuum.md)).
 
 The document is also the unit of locking. Two sessions at read committed,
@@ -165,41 +151,57 @@ EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM article_docs WHERE doc->>'status' = 'p
 --  Seq Scan on article_docs (… rows=4950 …) (actual … rows=4950.00 …)
 ```
 
-Without statistics the planner estimated 25 rows (0.5% of the table) for
-`'published'` and for `'draft'` alike; actual 4,950 and 50. `doc @> '{"status":
-"published"}'` was estimated at 50 rows, before and after the expression
-statistics. An expression index on `(doc->>'status')`, in place of the
-statistics object, gave the same 4,950 after `ANALYZE`. Statistics fix the
-estimate, not the scan: the filter detoasted every document, about 22,500 buffers
-against 42. Why estimates choose plans is
-[Planner statistics](../performance/query-planner-statistics.md).
+Without statistics the planner estimated 25 rows (0.5%) for `'published'` and
+`'draft'` alike; actual 4,950 and 50. `doc @> '{"status": "published"}'` was
+estimated at 50 rows, before and after the expression statistics. An expression
+index on `(doc->>'status')`, in place of the statistics object, gave the same
+4,950 after `ANALYZE`. Statistics fix the estimate, not the scan: the filter
+detoasted every document, about 22,500 buffers against 42 ([Planner statistics](../performance/query-planner-statistics.md)).
 
 **Reading a page.** Twenty articles with all their blocks, as a GraphQL list
-query would ask for them, timed from node-postgres (median of 500 page loads, Unix
-socket, after warm-up):
+query asks for them. A second document table stands in for prose: each body
+becomes 38 six-character words from a vocabulary of 400, about the same length:
 
 ```sql
-PREPARE docs(bigint[]) AS SELECT id, doc FROM article_docs WHERE id = ANY($1);
--- normalized, one query per level, as DataLoader batched it:
+CREATE TABLE article_docs_prose AS
+SELECT id, jsonb_set(doc, '{blocks}', (
+  SELECT jsonb_agg(jsonb_set(b, '{body}', to_jsonb((
+    SELECT string_agg(substr(md5((1 + abs(hashint4((b->>'id')::int * 64 + k)) % 400)::text), 1, 6), ' ')
+    FROM generate_series(1, 38) k))) ORDER BY ord)
+  FROM jsonb_array_elements(doc->'blocks') WITH ORDINALITY AS e(b, ord))) AS doc
+FROM article_docs;
+ALTER TABLE article_docs_prose ADD PRIMARY KEY (id); VACUUM ANALYZE article_docs_prose;
+-- 12,633 bytes of JSON text (hex: 12,553); stored 6,488 after pglz, still out of line
+PREPARE docs(bigint[]) AS SELECT id, doc FROM article_docs WHERE id = ANY($1);  -- or _prose
+-- normalized, one query per level, as a batching loader (DataLoader) sends them:
 PREPARE arts(bigint[]) AS SELECT id, title, status, author_id FROM articles WHERE id = ANY($1);
 PREPARE blks(bigint[]) AS
   SELECT id, article_id, kind, body FROM blocks WHERE article_id = ANY($1) ORDER BY article_id, position;
 -- each page: EXECUTE docs('{1,251,501,…,4751}'), or arts(…) then blks(…)
 ```
 
-| Page of 20 articles | Queries | Median | Buffers |
-|---|---|---|---|
-| Documents, whole | 1 | 0.46–0.48 ms | 140 (50 + 90 read while sending) |
-| Normalized, DataLoader | 2 | 0.78–0.79 ms | 50 + 111 |
-| Documents, title only (`doc->>'title'`) | 1 | 0.16 ms | 140 |
-| `articles.title` only | 1 | 0.10 ms | 50 |
+Timed from psycopg (prepared, `jsonb` fetched as text, median of 500 page loads
+after warm-up, two runs), on the Unix socket and through a 127.0.0.1 TCP proxy
+that held each server-to-client packet for a fixed delay, in ms:
 
-With dataloader 2.2.3, one loader per level and a resolver per article, the page
-sent exactly those two queries. With the blocks inserted position-first instead,
-so each article's blocks were spread over 40 pages, the blocks query read 860
-buffers and the page took 1.34–1.35 ms. A title-only read of a document read all
-of it (140 buffers) to return 1 kB. A one-row query took 0.10 ms on this socket;
-over a network every round trip costs more, which favours the single query.
+| Page of 20 articles | Socket | Proxy, +0 | +1 ms | +5 ms | Buffers |
+|---|---|---|---|---|---|
+| Documents, hex (1 query) | 0.43 | 0.67–0.68 | 1.69–1.70 | 5.85–5.91 | 46 + 90 sending |
+| Documents, prose (1 query) | 0.70 | 0.94 | 1.96 | 6.05–6.09 | 46 + 60 sending |
+| Normalized (2 queries) | 0.62 | 0.89 | 3.03–3.04 | 11.28–11.29 | 46 + 111 |
+| Title only (`doc->>'title'`), hex | 0.15 | 0.24 | 1.32–1.33 | 5.41–5.42 | 136 |
+| Title only, prose | 0.42 | 0.51–0.52 | 1.59–1.60 | 5.76 | 106 |
+| `articles.title` only | 0.10 | 0.18–0.21 | 1.27–1.28 | 5.36 | 46 |
+
+On the socket, prose documents lost to the two batched queries though they read
+fewer TOAST pages: `EXPLAIN SERIALIZE` put sending them at 0.57–0.65 ms against
+0.24–0.27 ms for hex, which points to decompression. A round trip is paid once
+by a document read and once per level by the batched one, so at +1 ms both
+document tables won; a third level (blocks → media) would add a third, by
+arithmetic, not measured. With blocks inserted position-first (each article's
+blocks on 40 pages), the blocks query read 860 buffers and the page took 1.15 ms
+on the socket. A hex document's title read all of it (136 buffers) to return 308
+bytes of ids and titles.
 
 **Constraints.** What can still be declared on a document:
 
@@ -209,15 +211,24 @@ ALTER TABLE article_docs ADD COLUMN author_id bigint
   GENERATED ALWAYS AS ((doc->'author'->>'id')::bigint) STORED REFERENCES authors;
 CREATE UNIQUE INDEX ON article_docs ((doc->>'title'));
 ALTER TABLE article_docs ADD CHECK (NOT jsonb_path_exists(doc, '$.blocks[*] ? (!exists(@.id))'));
+CREATE EXTENSION intarray;  -- overlap (&&) on int4 arrays, indexable with GiST
+CREATE FUNCTION block_ids(d jsonb) RETURNS int[] LANGUAGE sql IMMUTABLE
+  RETURN ARRAY(SELECT (b->>'id')::int FROM jsonb_array_elements(d->'blocks') b WHERE b ? 'id');
+ALTER TABLE article_docs ADD COLUMN bids int[] GENERATED ALWAYS AS (block_ids(doc)) STORED,
+  ADD EXCLUDE USING gist (bids gist__int_ops WITH &&), ADD CHECK (#bids = #uniq(sort(bids)));
 INSERT INTO article_docs (id, doc) VALUES (9001, '{"title": "x", "author": {"id": 999}, "blocks": []}');
 -- ERROR:  insert or update on table "article_docs" violates foreign key constraint "article_docs_author_id_fkey"
 ROLLBACK;
 ```
 
-In the same transaction, a duplicate title failed on the unique index, and a
-block without an `id` on the check. No constraint can make a block id unique
-across documents, or point a block at a row in another table: a unique index or a
-foreign key takes one value per row, and a block is one of forty in an array.
+In the same transaction, a duplicate title failed on the unique index; a block
+without an `id` on the first check; a document reusing block id 5 on the
+exclusion constraint ("conflicting key value"); and one repeating its own block
+id on the second check, since an exclusion constraint does not compare a row
+with itself. The `ALTER` that added the last two took 10 s over 5,000 documents
+and built a 2 MB GiST index, and `int[]` limits ids to 4 bytes. No constraint
+can point a block at a row in another table: a foreign key takes one value per
+row, and a block is one of forty in an array.
 
 ### Find the bug
 
@@ -253,19 +264,20 @@ With it, both documents were rejected, the two tested documents still were, and
 
 ## Tradeoffs & when it's wrong
 
-**The case for documents.** The structure is read whole, by key, in one query,
-which was the fastest full page here; each further level of nesting, or a network
-hop, adds a round trip to the batched alternative and none to this. There is no
-loader code, no join fan-out, and the shape matches what the API returns.
-Variable or sparse attributes need no migrations.
+**The case for documents.** The structure is read whole, by key, in one query.
+Each level of nesting and each millisecond to the database add to the batched
+alternative and not to this: at 1 ms per round trip both document tables beat
+two batched queries. There is no loader code, no join fan-out, and the shape
+matches what the API returns. Variable or sparse attributes need no migrations.
 
 **The case for normalized tables with batched reads.** Each part is a row: an
-edit writes that row (237 bytes of WAL for a title, against 14.5 kB), two
-editors of different blocks do not wait for each other, filters use per-column
-statistics and indexes without detoasting, and partial reads cost what they
-return. Foreign keys and unique constraints cover every part. Batching keeps the
-read to one query per level. **Against:** a round trip per level, loader code,
-and two queries' worth of mapping.
+edit writes that row (237 bytes of WAL for a title, against 14.5 kB for an
+incompressible document and 7.5 kB for a prose one), two editors of different
+blocks do not wait for each other, filters use per-column statistics and indexes
+without detoasting, and partial reads cost what they return. Foreign keys cover
+every part. On a local socket, two batched queries beat documents that had to be
+decompressed. **Against:** a round trip per level, loader code, and two queries'
+worth of mapping.
 
 **The hybrid.** Columns for what is filtered, sorted, joined or constrained
 (status, author, published date), and JSONB for the nested part that is only
@@ -295,9 +307,14 @@ only for per-block attributes that vary by kind.
   every update rewrites all of its chunks, and any field read reads all of it.
   Below, it stays in the row and the rewrite is small.
 - **Do clients ask for a subset of fields** (GraphQL selection sets on list
-  pages)? Mostly subsets: columns or normalized tables, which return only what was
-  asked (50 buffers against 140 here). Mostly whole documents: one document read
-  beat two batched queries.
+  pages)? Mostly subsets: columns or normalized tables, which read only what was
+  asked (46 buffers against 106–136 here). Mostly whole documents: the next
+  question decides.
+- **How many levels does a typical query nest, and how far away is the
+  database?** Two or more levels over a network (1 ms per round trip here):
+  documents, which pay one round trip where batching pays one per level. Same
+  host, and content that compresses: batched normalized reads (0.62 ms against
+  0.70 for prose documents). Content that does not compress: documents either way.
 
 ## Failure modes & operational cost
 
@@ -309,8 +326,8 @@ only for per-block attributes that vary by kind.
   an index.
 - **Shape drift.** Old documents keep old shapes; nothing migrates them, and
   checks miss absent keys (Find the bug).
-- **Read-modify-write in application code** (load the document, change it, save
-  it) loses concurrent edits to other parts: two sessions at read committed each
+- **Lost update** ([Isolation levels](../transactions-and-concurrency/isolation-levels.md))
+  from read-modify-write in application code: two sessions at read committed each
   read article 8, changed blocks 3 and 20 in Python and wrote the document back;
   block 3's edit was gone. Edit in SQL, as `jsonb_set` above, or use a version
   check ([Optimistic vs pessimistic concurrency](../transactions-and-concurrency/optimistic-vs-pessimistic-locking.md)).
@@ -326,17 +343,16 @@ database cannot hold.
 Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings,
 `default_toast_compression = pglz`):
 
-- Every SQL block in order with the outputs shown; the TOAST demo; the four updates' WAL, twice; the estimates before and after `CREATE STATISTICS`, and with an expression index instead; the three constraints; the Find the bug and its fix.
+- Every SQL block in order with the outputs shown; the TOAST demo; the four updates' WAL, twice; the estimates before and after `CREATE STATISTICS`, and with an expression index instead; the Find the bug and its fix. Re-run on a second fresh cluster: the setup, the prose table and its title update's WAL (14,307 then 7,454 bytes per row), and the constraints block, each constraint tested with its own insert.
 - Two sessions at read committed (psycopg 3.3.10): `jsonb_set` on one document waited and kept both edits; `blocks` updates did not wait; read-modify-write lost an edit.
-- Page reads from node-postgres 8.23.1 with dataloader 2.2.3 (TypeScript 7.0.2, Node 24, pool of 4), 2 × 500 timed loads per variant after 50 warm-up loads; buffers from `EXPLAIN (ANALYZE, BUFFERS, SERIALIZE)`, second execution; the position-first layout.
+- Page reads from psycopg 3.3.10, 2 × 500 timed loads per variant after 50 warm-up loads; the proxy was a Python script on 127.0.0.1 with `TCP_NODELAY`, delaying only server-to-client data; buffers and serialization from `EXPLAIN (ANALYZE, BUFFERS, SERIALIZE)`, second execution; the position-first layout.
 
 Not checked:
 
-- Versions: `pg_column_toast_chunk_id` and `EXPLAIN (SERIALIZE)` arrived in
-  PostgreSQL 17, statistics on expressions in 14, and virtual generated columns
-  in 18, as I understand it. On 18.7, a generated column without `STORED` was
-  virtual, and a foreign key on it was refused ("not supported").
-- `lz4` compression, and documents of real prose, which compress where these did not.
+- Versions: `pg_column_toast_chunk_id` and `EXPLAIN (SERIALIZE)` arrived in PostgreSQL 17, statistics on expressions in 14, and virtual generated columns in 18, as I understand it. On 18.7, a generated column without `STORED` was virtual, and a foreign key on it was refused ("not supported").
+- `lz4` compression, and real prose: the stand-in repeats six-character strings, and English may compress better or worse.
+- Latency other than a fixed loopback delay (jitter, bandwidth, a real network), and any query nesting deeper than two levels; the third-level cost is arithmetic.
+- DataLoader itself: the timed code sent the two queries directly.
 - The history in "Why it exists".
 
 Candidate for `practiced`: one content API built both ways, with the WAL per edit
@@ -350,4 +366,5 @@ and the page-read timings recorded.
 - [PostgreSQL 18 — Generated columns](https://www.postgresql.org/docs/18/ddl-generated-columns.html)
 - [PostgreSQL 18 — `EXPLAIN`](https://www.postgresql.org/docs/18/sql-explain.html)
 - [PostgreSQL 18 — JSON functions (`jsonb_set`, `jsonb_path_exists`)](https://www.postgresql.org/docs/18/functions-json.html)
+- [PostgreSQL 18 — `intarray`](https://www.postgresql.org/docs/18/intarray.html)
 - [graphql/dataloader](https://github.com/graphql/dataloader)

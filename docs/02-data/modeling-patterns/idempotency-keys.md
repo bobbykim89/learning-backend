@@ -43,21 +43,11 @@ draft now specifies the header. History from memory, except the draft.
 PostgreSQL 18.7, one fresh database:
 
 ```sql
-CREATE TABLE orders (
-  id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  client_id bigint NOT NULL,
-  sku       text   NOT NULL,
-  quantity  int    NOT NULL CHECK (quantity > 0)
-);
-CREATE TABLE idempotency_keys (
-  client_id     bigint      NOT NULL,
-  key           text        NOT NULL,
-  request_hash  bytea       NOT NULL,
-  response_code int,                       -- null until the request has finished
-  response_body jsonb,
-  claimed_at    timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (client_id, key)
-);
+CREATE TABLE orders (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, client_id bigint NOT NULL,
+                     sku text NOT NULL, quantity int NOT NULL CHECK (quantity > 0));
+CREATE TABLE idempotency_keys (client_id bigint NOT NULL, key text NOT NULL, request_hash bytea NOT NULL,
+  response_code int, response_body jsonb,   -- null until the request has finished
+  claimed_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (client_id, key));
 ```
 
 **One transaction.** Two sessions at read committed, in this order; S2 is the
@@ -76,9 +66,8 @@ UPDATE idempotency_keys SET response_code = 201, response_body = '{"order_id": 1
 WHERE client_id = 7 AND key = 'k1';
 COMMIT;
 -- S2: its INSERT returns 0 rows, then
-SELECT request_hash = sha256('{"sku": "A1", "quantity": 2}'::bytea) AS same_request,
-       response_code, response_body
-FROM idempotency_keys WHERE client_id = 7 AND key = 'k1';
+SELECT request_hash = sha256('{"sku": "A1", "quantity": 2}'::bytea) AS same_request, response_code,
+       response_body FROM idempotency_keys WHERE client_id = 7 AND key = 'k1';
 --  t | 201 | {"order_id": 1}
 COMMIT;
 ```
@@ -98,20 +87,32 @@ The same interleaving with one change, each run from the start:
 ```sql
 INSERT INTO idempotency_keys (client_id, key, request_hash)
 VALUES (7, 'k2', sha256('{"sku": "B2", "quantity": 1}'::bytea))
-ON CONFLICT (client_id, key) DO NOTHING RETURNING 1;   -- 1 row, committed; the work starts
--- a retry: the same INSERT returns 0 rows at once, and
-SELECT response_code FROM idempotency_keys WHERE client_id = 7 AND key = 'k2';   -- null: in progress
--- if the first attempt died, a later retry may take the key over:
+ON CONFLICT (client_id, key) DO NOTHING RETURNING claimed_at;  -- 1 row, committed; the owner keeps it
+-- a retry: the same INSERT returns 0 rows at once, then
+SELECT request_hash = sha256('{"sku": "B2", "quantity": 1}'::bytea) AS same_request, response_code
+FROM idempotency_keys WHERE client_id = 7 AND key = 'k2';   -- t, null: in progress (f: key reused)
+-- if the owner died, a retry of the same request may take the key over:
 UPDATE idempotency_keys SET claimed_at = now() WHERE client_id = 7 AND key = 'k2'
+  AND request_hash = sha256('{"sku": "B2", "quantity": 1}'::bytea)
   AND response_code IS NULL AND claimed_at < now() - interval '1 minute'
 RETURNING claimed_at;                         -- 0 rows now; 1 row once the claim is a minute old
+-- whoever holds the claim: the work's writes and a fenced store, in one transaction
+BEGIN;
+INSERT INTO orders (client_id, sku, quantity) VALUES (7, 'B2', 1) RETURNING id;
+UPDATE idempotency_keys SET response_code = 201, response_body = jsonb_build_object('order_id', <id>)
+WHERE client_id = 7 AND key = 'k2' AND claimed_at = <the claimed_at it got>;   -- 0 rows: ROLLBACK
+COMMIT;
 ```
 
-The draft's answer to "in progress" is a 409. Two retries racing to take over a
-two-minute-old claim: the second's `UPDATE` waited for the first's commit,
-re-checked the row and updated 0 rows. A slow original owner, storing its response
-`AND claimed_at = <its claim time>`, then updated 0 rows; what it had done outside
-the database stays done. Expiry is a scheduled `DELETE … WHERE claimed_at <
+The draft's answer to "in progress" is a 409, and to a reused key a 422. The
+claim's `claimed_at` is a lease, the owner's right to finish, which a takeover
+ends by replacing it. Two sessions in this order, the owner's claim inserted two
+minutes old: the owner began and inserted order 1; a retry with another body
+took over 0 rows; one with the same body took over and committed order 2; the
+owner's fenced store updated 0 rows, it rolled back, and the key replays order 2.
+An owner that committed its order before the store left two orders. Of two racing
+takeovers, the second waited for the first's commit and updated 0 rows. What an
+owner did outside the database stays done. Expiry is a scheduled `DELETE … WHERE claimed_at <
 now() - interval '24 hours'`, with an index on `claimed_at` once the table is large.
 
 The one-transaction design in Python, with psycopg 3:
@@ -124,10 +125,8 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-
 class KeyReused(Exception):
     pass
-
 
 def create_order(conn: psycopg.Connection, client_id: int, key: str, body: bytes) -> tuple[int, Any]:
     fingerprint = hashlib.sha256(body).digest()
@@ -211,24 +210,23 @@ Twenty concurrent calls with one key, in each runtime, pools of 20 and of 10: on
 order and twenty identical replies every time; in a separate Node run (pool of 20,
 20 repetitions) a monitor saw up to 19 sessions waiting on `transactionid` at
 once. A different body raised `KeyReused`, and so did the same JSON with its keys
-reordered, since the fingerprint hashes the bytes. The stored
-`order_id` is a number from Python and a string from TypeScript.
+reordered, since the fingerprint hashes the bytes. The stored `order_id` is a
+number from Python and a string from TypeScript.
 
 **What "exactly once" can mean.** The writes in the key's transaction happen at
 most once per key, and retries within the retention period get the first
-response. Nothing else is covered. A handler variant that sent a confirmation email
-after inserting the order, then crashed before `COMMIT`: the retry sent a second,
-so the customer held confirmations for order 1, rolled back, and order 2. Sent
-after commit, the email is lost if the process dies in between. To send it at
-least once, and only for committed orders, write it to an outbox in the same
-transaction for a relay to send
+response. Nothing else is covered. A handler variant that sent a confirmation
+email after inserting the order, then crashed before `COMMIT`: the retry sent a
+second, for order 1 (rolled back) and order 2. Sent after commit, the email is
+lost if the process dies in between. To send it at least once, and only for
+committed orders, write it to an outbox in the same transaction for a relay to send
 ([Phase 6 — Transactional outbox](../../06-async-and-distributed/transactional-outbox.md),
 [Phase 6 — Delivery semantics](../../06-async-and-distributed/delivery-semantics.md)).
 
 ### Find the bug
 
-A shorter handler: look the key up, and open a transaction only for new work.
-Same tables, `KeyReused`, `Reply`, `StoredKey` and `inTransaction`:
+A shorter handler that avoids a transaction for replays. Same tables,
+`KeyReused`, `Reply`, `StoredKey` and `inTransaction`:
 
 ```typescript
 export async function createOrder(pool: pg.Pool, clientId: string, key: string, body: Buffer): Promise<Reply> {
@@ -267,8 +265,17 @@ NOTHING`: one order per run, and up to 19 calls failed with `23505`, a 500 for a
 request that succeeded.
 
 Fix: claim the key first, inside the transaction, so the unique index makes a
-concurrent retry wait for the outcome. That is `createOrder` above, which replaces
-this function whole; with it, every run created one order.
+concurrent retry wait for the outcome, and store the reply by updating the
+claimed row. With `createOrder` above, every run created one order. Its changed start:
+
+```typescript
+  return inTransaction(pool, async (client) => {
+    const claimed = await client.query(
+      `INSERT INTO idempotency_keys (client_id, key, request_hash) VALUES ($1, $2, $3)
+       ON CONFLICT (client_id, key) DO NOTHING RETURNING 1`, [clientId, key, fingerprint]);
+    if (claimed.rowCount === 0) { /* the lookup and replay, moved here, on client */ }
+    // insert the order, then UPDATE idempotency_keys SET response_code = 201, …
+```
 
 </details>
 
@@ -280,8 +287,8 @@ replays, a failed attempt leaves no key, and no in-progress state needs expiring
 retry holds a pooled connection, the transaction lasts as long as the request
 ([Long transactions](../transactions-and-concurrency/long-transactions.md),
 [Transaction scope](../transactions-and-concurrency/transaction-scope.md)), and
-at repeatable read the waiting retry fails with `40001`. Failures are not stored,
-so a retry of a failed request runs again.
+at repeatable read the waiting retry fails with `40001`. A failure rolls the key
+back, so a retry runs again, unless the handler stores the error (below).
 
 **The case for claim, then work.** A request that calls a payment provider should
 not hold a transaction across the call. The claim commits first, retries get "in
@@ -298,8 +305,8 @@ no stored response, and no changed-body check unless the handler compares fields
 
 Recommendation, given those cases: a unique business key where one exists; one
 transaction when every effect is in this database and requests are short;
-claim-then-work, with a lease, a fenced final write and downstream keys, when the
-request calls other systems.
+claim-then-work, with a lease, a fenced store committed with the work's writes,
+and downstream keys, when the request calls other systems.
 
 ### What would change the answer
 
@@ -314,18 +321,20 @@ request calls other systems.
   outlast it, or a late retry is a new request. If clients retry for seconds, a
   day of retention is generous.
 - **Should a retry of a failed request run again, or get the same error?** Again:
-  let the key roll back with the failure. Same error: commit the key with the
-  error response, which brings back claim-then-work's in-progress state.
+  let the key roll back with the failure. Same error: `SAVEPOINT` after the claim,
+  `ROLLBACK TO SAVEPOINT` when the work fails, store the error, commit. A retry
+  waiting on the claim then replayed the stored 422 here, in one transaction.
 
 ## Failure modes & operational cost
 
 - **Check, then insert**: duplicates under concurrent retries only (Find the bug).
 - **Keys not scoped to the client**: one client's key returns another's response,
   a data leak.
-- **No fingerprint** replays an unrelated response; **one too strict** (over
-  re-serialized JSON, or per-attempt headers) rejects honest retries.
+- **No fingerprint** replays an unrelated response. **Hashing raw bytes**, the
+  choice here, rejects a client that re-serializes the body between attempts;
+  hashing a canonical form accepts it. Hashing per-attempt headers rejects all.
 - **Side effects outside the transaction**, sent twice or never.
-- **Leases** too long strand keys; too short run slow requests twice.
+- **Leases** (the takeover age) too long strand keys; too short run slow requests twice.
 - **Expiry shorter than the retry window**: the late retry creates a second order.
 
 Running cost: a row per request with its response body, an insert and an update
@@ -338,7 +347,8 @@ Checked in this session on PostgreSQL 18.7 (scratch cluster, default settings,
 read committed unless stated):
 
 - Every SQL block in order; the interleavings via psycopg 3.3.10, one connection per session: wait on `transactionid` then replay, rollback then claim, different body, repeatable read `40001`, `lock_timeout` `55P03`.
-- Claim-then-work: the retry's 0 rows and null response; the takeover at two minutes; two racing takeovers (one waited, then 0 rows); the fenced store (0 rows); the business-key alternative (`INSERT 0 0`).
+- Claim-then-work: the retry's 0 rows and null response; the takeover at two minutes; two racing takeovers (one waited, then 0 rows); the business-key alternative (`INSERT 0 0`). Re-run on a second fresh cluster, two psycopg sessions in a fixed order: a different-body takeover (0 rows) and a same-body one; the owner's fenced store (0 rows), rollback, one order; with the owner's order committed first, two; with the owner storing first, the takeover waited, then 0 rows.
+- The savepoint variant: a `quantity` of 0 failed the check, `ROLLBACK TO SAVEPOINT`, 422 stored and committed; the waiting retry's claim returned 0 rows and read the 422; no order.
 - `create_order` (`mypy --strict`, Python 3.13, psycopg_pool 3.3.4 for the concurrent test) and `createOrder` (TypeScript 7.0.2 `--strict`, Node 24, node-postgres 8.23.1): 20 concurrent calls, pools of 20 and 10; `KeyReused`; the sequential retry.
 - The Find the bug and its fix, counts as stated; without `ON CONFLICT`, up to 19 × `23505` per run; reordered JSON keys raising `KeyReused`.
 - The email case, with a Python list standing in for the mail API.
