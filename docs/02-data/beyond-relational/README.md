@@ -38,3 +38,19 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > `datastore-families.md` covers when a graph database is the better fit;
 > `hierarchies-and-recursive-queries.md` covers trees and graphs in SQL. See [Hierarchies, graphs, and
 > recursive queries in SQL](../modeling-patterns/hierarchies-and-recursive-queries.md).
+
+> `full-text-search.md` covers text search semantics; `index-types.md` covers how a GIN or GiST index works
+> and what it costs. Search semantics are parsing, stemming, ranking, and PostgreSQL against a search engine.
+> See [Other index types: GIN, GiST, BRIN, hash](../performance/index-types.md).
+
+> `vector-search.md` covers embeddings, distance, approximate search and recall; `index-types.md` covers index
+> access methods in general. Vector search also compares pgvector against the alternatives. See [Other index
+> types: GIN, GiST, BRIN, hash](../performance/index-types.md).
+
+> `document-stores.md` covers a separate document database; `jsonb-vs-normalized-columns.md` covers a document
+> stored inside PostgreSQL. Document stores also covers access-pattern-first modeling. See [Documents in a
+> relational database: JSONB vs normalized columns](../modeling-patterns/jsonb-vs-normalized-columns.md).
+
+> `document-stores.md` covers what read and write settings give a reader; `consistency-models.md` covers the
+> consistency models themselves. The first is the practical view of a document store's settings. See [Phase 6 — Consistency
+> models](../../06-async-and-distributed/consistency-models.md).

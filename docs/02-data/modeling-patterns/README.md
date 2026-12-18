@@ -60,6 +60,10 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > covers choosing where authorization is enforced (middleware, service layer or database). See [Phase 3 — Enforcement
 > points](../../03-security/authorization/enforcement-points.md).
 
+> `jsonb-vs-normalized-columns.md` covers a document stored inside PostgreSQL; `document-stores.md` covers a
+> separate document database and access-pattern-first modeling. See [Document stores
+> (MongoDB/DynamoDB)](../beyond-relational/document-stores.md).
+
 ## Section build
 
 **Build:** Extend the content service: two or more tenants, articles that can be deleted and restored, article history, threaded comments, a create endpoint that clients retry, and article metadata whose fields vary by article type.
