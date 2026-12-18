@@ -55,3 +55,17 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > `hierarchies-and-recursive-queries.md` covers trees and graphs in SQL; `datastore-families.md` covers when
 > a graph database is the better fit. See [Key-value, wide-column, time-series, graph
 > databases](../beyond-relational/datastore-families.md).
+
+> `multi-tenancy.md` covers where tenant data lives and row-level security as the mechanism that scopes rows; `enforcement-points.md`
+> covers choosing where authorization is enforced (middleware, service layer or database). See [Phase 3 — Enforcement
+> points](../../03-security/authorization/enforcement-points.md).
+
+## Section build
+
+**Build:** Extend the content service: two or more tenants, articles that can be deleted and restored, article history, threaded comments, a create endpoint that clients retry, and article metadata whose fields vary by article type.
+
+**Exercises:** [Soft deletes](soft-deletes.md), [Audit trails and temporal data](audit-trails-and-temporal-data.md), [Multi-tenancy](multi-tenancy.md), [Idempotency keys](idempotency-keys.md), [Hierarchies and recursive queries](hierarchies-and-recursive-queries.md), [JSONB vs normalized columns](jsonb-vs-normalized-columns.md)
+
+**Done when:** A test removes the tenant condition from one application query and gets zero rows belonging to another tenant. A deleted article's slug can be reused by a new article, and restoring the deleted one reports the conflict. One query returns an article as it was at a given past time. A thread of at least 1,000 comments, with its depth, is fetched in one query, and the time is recorded. Twenty concurrent identical create requests with one idempotency key produce one article and twenty identical responses. A note records which metadata fields became columns and which stayed in JSONB, with the plan of one query that filters on a JSONB field.
+
+**Result:** _Not built yet._

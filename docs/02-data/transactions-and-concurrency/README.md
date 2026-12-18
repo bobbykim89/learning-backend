@@ -40,6 +40,14 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > covers request deadlines and budgets across calls. See [Phase 7 — Timeouts everywhere; deadline propagation and
 > request budgets](../../07-reliability-and-operations/timeouts-and-deadlines.md).
 
+> `locking-and-deadlocks.md` covers lock modes, waits and lock ordering in general; `dangerous-migrations.md` covers which DDL takes
+> which lock and the safer forms of each change. See [Dangerous migrations: locking DDL, adding NOT NULL, changing types, big
+> backfills](../schema-evolution/dangerous-migrations.md).
+
+> `long-transactions.md` covers why one long transaction hurts the database; `backfill-strategies.md` covers batching, resuming
+> and throttling a large data change. See [Backfill strategies: batched, resumable,
+> throttled](../schema-evolution/backfill-strategies.md).
+
 ## Section build
 
 **Build:** A small ticketing service, kept outside this repository: events with a fixed number of seats, and an endpoint that books one and writes an audit row for it. Alongside it, enforce one rule that spans rows, such as "every shift keeps at least one person on call". Write a load script with at least 50 concurrent clients, and show correctness under concurrency by what the script counts, not by argument. Keep a naive version to measure against, and write the fixed versions only after the naive one has failed. Run everything against a real Postgres, at its default isolation level unless a step says otherwise.

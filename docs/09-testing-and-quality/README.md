@@ -32,3 +32,6 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `test-doubles.md` covers fakes, stubs and mocks and how to write them; `repository-pattern.md` covers whether a repository earns
 > its cost, with testability as one argument. See [Phase 2 — The repository
 > pattern](../02-data/orms-and-access-layers/repository-pattern.md).
+
+> `database-testing.md` covers running migrations as part of a test suite; `migration-tooling.md` covers choosing and using the
+> migration tool. See [Phase 2 — Migration tooling](../02-data/schema-evolution/migration-tooling.md).
