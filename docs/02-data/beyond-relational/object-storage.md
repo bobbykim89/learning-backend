@@ -56,11 +56,11 @@ and a minimum billed duration. From the S3 User Guide, read 2026-12-18:
 
 An object deleted, overwritten or transitioned before its minimum duration is charged for the rest of
 it. Lifecycle rules, per prefix or tag, transition objects after N days or expire current or noncurrent
-versions; S3 applies them asynchronously and by default does not transition objects under 128 KB,
-which a size filter can override (docs). Where the
-money goes is [Phase 8 — Cost engineering](../../08-infrastructure-and-delivery/cost-engineering.md); no
-prices here. MinIO accepted an `Expiration` rule but refused transitions to `GLACIER` or `STANDARD_IA`,
-and objects written as `STANDARD_IA` (`InvalidStorageClass`).
+versions; S3 applies them asynchronously and by default does not transition objects under 128 KB, which
+a size filter can override (docs). Where the money goes is
+[Phase 8 — Cost engineering](../../08-infrastructure-and-delivery/cost-engineering.md); no prices here.
+MinIO accepted an `Expiration` rule but refused transitions to `GLACIER` or `STANDARD_IA`, and objects
+written as `STANDARD_IA` (`InvalidStorageClass`).
 
 ## Why it exists (what came before)
 
@@ -283,7 +283,8 @@ the application's own queries; there is no second service, credential or SDK. A 
 its size in WAL, and metadata edits do not rewrite the bytes (21 KiB of WAL for 100 renames). Large
 objects add seekable access: `lo_get` read 100 bytes from the middle of a 1 MiB object, and a 10-byte
 `lo_put` there wrote 2,304 bytes of WAL, where the same change to a `bytea` value (`overlay`) wrote
-1,126 KiB (twice each); and they reach 4 TB against `bytea`'s 1 GB (docs).
+1,126 KiB (on the `id > 50` variant's tables, straight after the block; twice each); and they reach 4 TB
+against `bytea`'s 1 GB (docs).
 
 **The case for object storage.** The bytes skip the database's WAL, replicas, backups, buffer cache and
 connections (100 MiB in a table cost 107 MiB of WAL besides the table). Objects reach 48.8 TiB, against
@@ -339,10 +340,11 @@ volume, replica and backup size, and longer restores.
 
 ## Open questions / to verify
 
-Checked in this session with the setup above (`bitnamilegacy/minio:2025.7.23-debian-12-r5`; the
-`minio/minio` image's pull was refused on 2026-12-18), psycopg 3.3.10 and pg 8.23.1, under `mypy
---strict` and `tsc --strict`: everything in Smallest example and Find the bug, including the SQL block
-twice, its `id > 50` variant, the large-object reads and writes, and the `SIGKILL` run.
+Checked in this session with the setup above (PostgreSQL 18.7; `bitnamilegacy/minio:2025.7.23-debian-12-r5`;
+the `minio/minio` image's pull was refused on 2026-12-18), psycopg 3.3.10 and pg 8.23.1, under `mypy
+--strict` and `tsc --strict`: everything not marked (docs) in What it is, Smallest example and Find the
+bug, including versioning and delete markers, the SQL block twice, its `id > 50` variant, the
+large-object reads and writes, and the `SIGKILL` run.
 
 Docs only (S3 User Guide and API Reference, read 2026-12-18): the consistency model, last-writer-wins
 and the versioning wait; 409 responses and `If-Match` 404s; Express One Zone append and rename; the
