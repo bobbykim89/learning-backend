@@ -222,8 +222,8 @@ for (const [who, method, path, body, status, ids] of CASES) {
 
 Both passed all 14 rows, and agreed on the inputs outside the table: a repeated `author` parameter
 uses the last value, `ids: [1]` is a 422, an empty list publishes nothing. A batch with one unreadable
-ID is a 404 and writes nothing, so a caller cannot publish what it may read by mixing in what it may
-not. Two concurrent identical bulk publishes both succeeded, with the same final state.
+ID is a 404 and writes nothing: no partial publish. Two concurrent identical bulk publishes both
+succeeded, with the same final state.
 
 ### Find the bug
 
@@ -276,8 +276,7 @@ author_id = $2` plus the check, or row-level security under it
 the caller cannot see the object, 403 when they can see it but not do this) are [Authentication vs
 authorization vs accounting](../foundations/authn-authz-accounting.md). For BOLA the split has to hold
 on every path: nested routes, bulk endpoints and exports included, or the one that answers 403 tells
-an attacker which IDs exist. The case for 403 anyway: a user who followed a shared link learns to ask
-for access, and support can tell a permission problem from a typo.
+an attacker which IDs exist.
 
 **Filtering in code or in the query.** Filtering in code, as above, reuses the one decision function
 and is trivially consistent with the single read. It also loads every row to discard most of them,

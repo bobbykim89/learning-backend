@@ -15,13 +15,13 @@ the check that calls it. OPA, Cedar and OpenFGA are current examples of the prop
 
 | Property | OPA | Cedar | OpenFGA |
 |---|---|---|---|
-| Language | Rego, which "was inspired by Datalog" (OPA docs), over any JSON | `permit` and `forbid` policies over entities and their attributes | a Zanzibar-style relationship model |
+| Language | Rego, which "was inspired by Datalog" (OPA docs), over any JSON | `permit` and `forbid` statements, each of which Cedar calls a policy, over entities and their attributes | a Zanzibar-style relationship model |
 | Analysis | tests; partial evaluation | validation against a schema; the Cedar paper adds SMT-based analysis | the model is checked when written |
-| Where it runs | a server with a REST API, as sidecar or service | a library in the process (Rust, WebAssembly, Python bindings) | a server (HTTP, gRPC) |
+| Where it runs | a server with a REST API, as sidecar or service; also a Go library or Wasm (not run) | a library in the process (Rust, WebAssembly, Python bindings) | a server (HTTP, gRPC) |
 | Where the data comes from | `input` with each request, or `data` pushed to it | entities sent with each request | tuples stored in the engine |
 | "Which articles may ana read?" | partial evaluation returns the conditions left to check | partial evaluation, experimental | ListObjects |
 | Freshness of data | the input, and the last data pushed | the entities sent | its own store; an optional cache |
-| Decision log | built in | none; the response names the deciding policies | none checked |
+| Decision log | built in | none; the response names the deciding policies | not checked |
 | Nothing matches | the rule is *undefined*, unless it has a `default` | deny | `allowed: false` |
 
 Checked against the running engines. **OPA 1.23.3**: undefined is not `false`. `POST
@@ -31,7 +31,7 @@ before rule body". **Cedar** (cedarpy 4.12.2, cedar-wasm 4.16.0): deny unless a 
 `forbid` that holds overrides every `permit`, and a policy whose evaluation errors (a missing
 attribute) is skipped, the error listed in the response; the Cedar docs call these "default deny",
 "forbid overrides permit" and "skip on error". **OpenFGA v1.23.1**: a relation the model lacks
-(`publish`), or a user string containing `#`, gave 400 `validation_error`.
+(`publish`), or a userset naming a relation the model lacks (`user:ana#x`), gave 400 `validation_error`.
 
 ## Why it exists (what came before)
 
@@ -205,7 +205,7 @@ answered, the remote calls failed after 202–221 ms. Each OpenFGA SDK, left at 
 requests to a server answering 500.
 
 **Decision latency**: 2,000 sequential decisions after 200 warm-up, three runs (ranges across runs), on an
-AMD Ryzen 7 5800X (8 cores, 16 threads), OPA and OpenFGA in Docker on the same machine over 127.0.0.1.
+AMD Ryzen 7 5800X (8 cores, 16 threads); OPA 1.23.3 and OpenFGA v1.23.1 in Docker on it, over 127.0.0.1.
 It compares deployments on one machine, not products:
 
 | Engine, deployment | Python p50 / p99 (ms) | Node p50 / p99 (ms) |
@@ -219,10 +219,11 @@ read from the database that holds the article. OpenFGA keeps them itself, so a s
 stores, and nothing makes the two writes atomic. On PostgreSQL 18.7 and OpenFGA v1.23.1, a share
 that wrote the row and then the tuple, and a revoke that deleted both in the same order, interleaved:
 the revoke ran between the share's two writes, leaving no row and a tuple, and dan could still read
-article 2. A share whose tuple write failed left a co-author who was refused. An outbox removes both:
-the change and a record of it commit together, and a relay applies each record by re-reading the
-current state. The revoke deletes the row and inserts `(2, 'dan')` into `fga_outbox` in one
-transaction; the relay commits only after OpenFGA accepted its write:
+article 2. A share whose tuple write failed left a co-author who was refused. An outbox ([Phase 6 —
+Transactional outbox](../../06-async-and-distributed/transactional-outbox.md)) removes both, with a
+relay that re-reads the current state rather than replaying the change. The revoke deletes the row and
+inserts `(2, 'dan')` into `fga_outbox` in one transaction; the relay commits only after OpenFGA
+accepted its write:
 
 ```sql
 BEGIN;  -- the relay, one change per transaction
@@ -318,8 +319,9 @@ outbox. Whatever the engine, the application fails closed when it cannot get a d
   such as OpenFGA, and an outbox for the second write. If the request's own data decides (roles,
   status, owner), OPA or Cedar with that data sent along, and one source of truth.
 - **Does one request need many decisions** (a page of 50 articles, one check each)? Then an embedded
-  engine or a batch call: Cedar's p50 here was 0.099–0.129 ms in the process, OPA's and OpenFGA's
-  0.791–1.621 ms over loopback. If a request needs one or two decisions, a sidecar or service fits.
+  engine (Cedar; OPA as a library, not run) or a batch call: Cedar's p50 here was 0.099–0.129 ms in
+  the process, OPA's and OpenFGA's 0.791–1.621 ms over loopback. If a request needs one or two
+  decisions, a sidecar or service fits.
 - **Must you prove properties of the policy** (no `permit` crosses tenants; a change grants nothing
   new)? Then Cedar, whose validator and SMT-based analysis are built for it. If a decision matrix in tests is
   proof enough, any of the three.
@@ -334,7 +336,11 @@ outbox. Whatever the engine, the application fails closed when it cannot get a d
   on `resource.tenant != principal.tenant`, a resource without `tenant` was allowed by both Cedar
   libraries: the `forbid` errored and was skipped. Validate against a schema, or deny on listed errors.
 - **Stale data**: outbox lag, data not yet pushed; with OpenFGA's cache enabled (off by default), a
-  `MINIMIZE_LATENCY` check "might not" see a tuple just written (OpenFGA docs).
+  `MINIMIZE_LATENCY` check "might not" see a tuple just written (OpenFGA docs). A Zanzibar client stores
+  a *zookie* with each content version and sends it with later checks "to ensure that the check snapshot
+  is at least as fresh as the timestamp for the content version" (§2.2), so a user removed before content
+  was added cannot see it: the "new enemy" problem. OpenFGA is "considering a similar feature" (its docs);
+  here freshness rests on the outbox's lag and `HIGHER_CONSISTENCY`, which v1.23.1 accepted on a check.
 - **Truncated lists.** ListObjects returns what it finds within `listObjectsDeadline` (3 s), up to
   `listObjectsMaxResults` (1000): the defaults v1.23.1 reported at start-up.
 - **Decision logs hold the input**: OPA's logged the whole `input`, personal data included.
@@ -349,9 +355,9 @@ Node 24.24.0. OPA's `/v1/compile` returned the read rule's residual conditions; 
 ana's articles; Cedar's partial evaluation (experimental, per cedarpy) ran in both libraries. Read: the
 pages in Sources; the Cedar paper §2.6, §3.3, §3.5.
 
-Not checked: OPA as a Go library, with bundles or log masking; OpenFGA decision logging, its cache,
-a PostgreSQL datastore, zookies (future work in its docs), ListObjects at its limits; Cedar's SMT
-analysis (only the validator ran); hosted services (Amazon Verified Permissions, Auth0 FGA).
+Not checked: OPA as a Go library or Wasm, with bundles or log masking; OpenFGA decision logging, its
+cache, a PostgreSQL datastore, ListObjects at its limits; Cedar's SMT analysis (only the validator
+ran); hosted services (Amazon Verified Permissions, Auth0 FGA).
 
 ## Sources
 

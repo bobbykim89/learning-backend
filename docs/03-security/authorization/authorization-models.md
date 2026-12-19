@@ -333,7 +333,7 @@ object or inherited through containers. Evaluating them in an engine is [Policy 
 - **Tuples and rows disagree.** A publish that skipped `published_in` hides the article from readers;
   an unpublish that left it keeps the article readable.
 - **Depth limits.** A cycle of usersets, or nesting past the limit, ends the walk in a deny with no
-  error: closed, but silent. Count those denials.
+  error: closed, but silent. Make the limit raise or log, so the denials can be counted.
 - **Cost.** Role reviews (RBAC); attributes loaded for every decision (ABAC); a second store kept
   consistent with the first (ReBAC).
 

@@ -41,7 +41,7 @@ APIs exposing object IDs moved object checks into services; databases added row 
 
 The article rules ([Authorization models](authorization-models.md)) at three layers, on PostgreSQL
 18.7. Phase 2's `owner` role creates the schema; `app` is the service's login role. PostgreSQL calls
-each row rule a *policy*: one piece of the policy that Authorization models defines.
+each row rule a *policy* and each login a *role*; neither is the policy or role Authorization models defines.
 
 ```sql
 CREATE TABLE articles (
@@ -243,8 +243,10 @@ Both ran as `app`; the same 22 requests gave the same results in both runtimes:
 An editor publishing ana's draft between her check and her write let the edit land without `AND
 status = …`; with it, ana got 409. Revoking cara's share in that gap gave 409 even without it, as the
 `UPDATE` evaluates the RLS policy again (as a superuser, which RLS skips, the write landed). As `app`,
-the database refused `SET author_id` (`permission denied for table articles`) and an insert naming
-another author (`new row violates row-level security policy`). Connections returned to the pool clean.
+the database refused `SET author_id` (`permission denied for table articles`) and an author's insert
+naming another author (`new row violates row-level security policy`); connections returned to the pool
+clean. Staff were not tried; `staff` has no `WITH CHECK`, so its `USING` is the check (`CREATE POLICY`
+docs), and their insert naming anyone would pass.
 
 **The predicate's cost**, on 1,000,000 articles (one tenant of 500,000; 200,000 co-author rows), as a
 reader in that tenant. AMD Ryzen 7 5800X, PostgreSQL 18.7 in Docker, default settings, three runs each:
@@ -309,10 +311,10 @@ export function mountAreas(app: express.Express, routers: Record<"admin" | "bill
 distinguishes 404, 403 and 409, is tested without a database, and covers every store the service
 reads: the database, a search index, a cache.
 
-**The case for the database.** RLS holds for every query run as `app`, next year's included, and in
-the race above it re-checked the share as the write ran. A missing `WHERE` returns nothing, not every
-tenant. Against it: it sees commands, not actions; the principal arrives as settings any SQL running
-as `app` can change; policies live in migrations, harder to test; and it covers no other store.
+**The case for the database.** RLS holds for every query on `articles` run as `app`, next year's
+included, and in the race above it re-checked the share as the write ran. A missing `WHERE` returns
+nothing, not every tenant. Against it: it sees commands, not actions; the principal arrives as settings
+any SQL run as `app` can change; policies live in migrations, harder to test; it covers no other store.
 
 **Recommendation.** Object-level checks in the service, through one decision function every entry
 point calls; scoped queries for lists; RLS as a second layer where a missed check would expose another
@@ -329,7 +331,7 @@ tenant's or user's rows; authentication and role checks on the gateway and the r
 - **Would one missed check expose another tenant's or user's data?** Then two independent layers; if
   the reach is the caller's own data, one well-tested layer.
 - **Do hot queries read whole tenants** (counts, exports)? They pay a full pass whatever the indexes;
-  an index leading with the policy's column helps only when a tenant is a small share of the table.
+  an index leading with the policy's column may help when a tenant is a small share (not measured).
   If they go by key or by page, an index matching the policy and the order, such as `(tenant_id, id)`,
   keeps them cheap: without it the page took 100 ms instead of 0.15.
 
@@ -354,13 +356,11 @@ Snippets type-checked (`mypy --strict`, `tsc --strict`) and run on FastAPI 0.168
 psycopg_pool 3.3.4, Python 3.14.8; Express 5.3.0 (also Find the bug and its fix), node-postgres
 8.23.1, Node 24.24.0, TypeScript 7.1.2.
 
-Not checked:
-
-- Which PostgreSQL version introduced RLS and restrictive policies; GraphQL resolvers (none run).
-- How a gateway product matches paths, and whether a proxy in front rewrites them first.
-- A tenant that is a small share of the table, where an index on `tenant_id` may serve a count.
-- A share revoked after the `UPDATE` began: the row security docs describe such a race for a policy
-  that reads another table under READ COMMITTED, as `own_or_shared` does.
+Not checked: which PostgreSQL version introduced RLS and restrictive policies; GraphQL resolvers (none
+run); how a gateway product matches paths, and whether a proxy in front rewrites them first; a tenant
+that is a small share of the table, where an index on `tenant_id` may serve a count; inserts by staff;
+a share revoked after the `UPDATE` began, a race the row security docs describe for a policy that
+reads another table under READ COMMITTED, as `own_or_shared` does.
 
 ## Sources
 

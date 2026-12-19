@@ -26,6 +26,8 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 
 > `authorization-models.md` covers the models and their expressiveness; the products that evaluate them are [Policy engines](policy-engines.md).
 
+> `policy-engines.md` covers keeping a relationship store in step with the application database for authorization: what goes stale, and a relay that re-reads current state; the dual-write problem and the outbox pattern themselves are [Phase 6 — The dual-write problem and the transactional outbox pattern](../../06-async-and-distributed/transactional-outbox.md).
+
 ## Section build
 
 **Build:** Add authorization to the content service, following the article rules in [Authorization models](authorization-models.md). Add a second, internal service that calls the content API (a thumbnail or search-indexing worker). Record measurements and observed behaviour in a note as you go.

@@ -227,7 +227,8 @@ puts header `typ` `JWT` on access and ID tokens alike, so the `typ` check from J
 pass: with a password grant switched on for the `billing` client, PyJWT's check accepted its ID
 token. Two things stand in for `typ`: callee clients have every flow off, as in these runs, so no ID
 token names them, and the callee accepts only `azp` values on its caller list (`orders`), which
-rejected that ID token.
+rejected that ID token. A third is Keycloak's own, non-standard: a payload `typ` claim, `Bearer` in
+the access token and `ID` in the ID token.
 
 | Run on Keycloak 26.8.3 | Result |
 |---|---|
@@ -242,7 +243,9 @@ rejected that ID token.
 The exchanged token names Ana in `sub` and orders only in `azp`; Keycloak's documentation says it
 supports impersonation, and delegation (the `act` claim) only as a preview feature (read 2026-12-19).
 The `account` audience Keycloak added to the client-credentials and user tokens here is what
-JWT-SVID §7.2 warns about.
+JWT-SVID §7.2 warns about. On Keycloak 26.8.3, removing the `roles` default client scope from
+`orders`, or the realm's default role from its service account, dropped it from orders' tokens, and
+their role claims with it.
 
 ### Find the bug
 
@@ -330,8 +333,9 @@ token exchange, and have the callee check both `sub` and `azp`.
 - **Authorizing on the chain.** Every service with a certificate from the CA reaches every route that
   checks only the chain, as shown above; likewise every token where `aud` goes unchecked.
 - **Too many trust anchors.** A certificate with the right name from another CA the server also trusts
-  passes. RFC 8705 §7.4: the server "SHOULD only accept, as trust anchors, a limited number of CAs".
-  One CA shared by staging and production makes staging's orders a production caller.
+  passes. RFC 8705 §7.4: the authorization server "SHOULD only accept, as trust anchors, a limited
+  number of CAs"; billing should do the same. One CA shared by staging and production makes staging's
+  orders a production caller.
 - **Expiry.** An expired certificate aborted the handshake in both runtimes, with no degraded mode;
   alert on `notAfter` well before it ([Phase 0 — TLS](../../00-mental-models/tls-fundamentals.md)).
 - **Identity provider outage.** Callers cannot get new tokens; tokens already issued keep working until
@@ -342,18 +346,15 @@ token exchange, and have the callee check both `sub` and `azp`.
 
 ## Open questions / to verify
 
-Checked this session:
+Checked this session: mTLS and the `rejectUnauthorized` fault (Python 3.14.8, uvicorn 0.58.0, httpx
+0.29.0; Node 24.24.0, Express 5.3.0); on Keycloak 26.8.3, client credentials, `private_key_jwt` and
+audiences (PyJWT 2.15.1, jose 6.3.1); `jti` reuse, token exchange, dropping `account` (Python only).
 
-- mTLS and the `rejectUnauthorized` fault: Python 3.14.8, uvicorn 0.58.0, httpx 0.29.0; Node 24.24.0, Express 5.3.0.
-- Client credentials, `private_key_jwt`, audiences, `jti` reuse and token exchange: Keycloak 26.8.3, PyJWT 2.15.1, jose 6.3.1.
-
-Not checked, docs or memory only:
-
-- SPIRE attestation, Kubernetes service account token audiences and lifetimes, cloud workload identity.
-- How a mesh (Istio, Linkerd) exposes the caller's identity to the application, and Envoy's `x-forwarded-client-cert` header.
-- Certificate revocation (CRL, OCSP) support in Node's and Python's TLS stacks.
-- Keycloak's delegation (`act` claim), read in its latest docs and not run; token exchange in other Keycloak versions.
-- Python's `CERT_OPTIONAL` behaviour; read in its docs, not run.
+Not checked, docs or memory only: SPIRE attestation, Kubernetes service account token audiences and
+lifetimes, cloud workload identity; how a mesh (Istio, Linkerd) exposes the caller's identity to the
+application, and Envoy's `x-forwarded-client-cert` header; certificate revocation (CRL, OCSP) in Node's
+and Python's TLS stacks; Python's `CERT_OPTIONAL` (read in its docs, not run); Keycloak's delegation
+(`act` claim), read in its latest docs and not run; token exchange in other Keycloak versions.
 
 ## Sources
 
