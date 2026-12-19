@@ -8,8 +8,7 @@ updated: 2026-12-18
 
 ## What it is
 
-Three questions about a request, answered at different places in its path. These meanings hold for
-the rest of Phase 3.
+Three questions about a request, answered at different places in its path. Phase 3 uses these meanings.
 
 - **Authentication** establishes *who* is making the request. It checks a **credential**, something
   the caller presents to prove an identity: a password at login, then a session cookie or bearer token
@@ -17,10 +16,10 @@ the rest of Phase 3.
   later decisions need (ID, roles, tenant). Failure is a 401.
 - **Authorization** decides whether *this principal* may perform *this action* on *this resource*,
   sometimes with context such as time or network. Refusal is a 403, or a 404 where existence is hidden.
-- **Accounting** records *what a principal did or tried to do*: who, which action, on which target,
-  when, and the outcome, denials included. It is read afterwards, to investigate an incident, settle a
-  dispute ("I never deleted that"), or bill for use. What to record, tamper resistance and retention
-  are [Audit logging](../data-protection-and-operations/audit-logging.md).
+- **Accounting** records *what a caller did or tried to do*: who (or who they claimed to be), which
+  action, on which target, when, and the outcome, denials and failed logins included. It is read later
+  to investigate, settle a dispute ("I never deleted that"), or bill. What to record, tamper resistance
+  and retention are [Audit logging](../data-protection-and-operations/audit-logging.md).
 
 **Where each happens in a request's path:**
 
@@ -31,8 +30,9 @@ the rest of Phase 3.
 3. **Object-level authorization**, in the service, where the object is loaded: "may Ana publish
    article 7?" ([Broken object-level authorization](../authorization/broken-object-level-authorization.md);
    choosing the layer is [Enforcement points](../authorization/enforcement-points.md)).
-4. **Accounting**, in the service, at each outcome, because only there are target and outcome both
-   known. A 401 has no principal to record: those attempts belong in operational logs and
+4. **Accounting**, in the service for actions, where target and outcome are both known, and at the
+   authentication step for failures, keyed on what is known: the claimed account, the client, and a
+   fingerprint of the token, never the token. Throttling those attempts is a separate control,
    [rate limiting](../data-protection-and-operations/rate-limiting-as-security.md).
 
 **The principal is a value passed into the service layer**, as in `publish(who, article_id)`, not
@@ -52,15 +52,15 @@ which has no request, calls the same function with a service principal.
 - **404** in place of 403: a server "that wishes to 'hide' the current existence of a forbidden target
   resource MAY instead respond with" 404 (§15.5.4).
 
-What a client can do after each is [Phase 1 — Error taxonomy](../../01-architecture/api-error-taxonomy.md);
-the codes in general are [Phase 0 — HTTP semantics](../../00-mental-models/http-semantics.md).
+Next steps for the client: [Phase 1 — Error taxonomy](../../01-architecture/api-error-taxonomy.md);
+the codes in general: [Phase 0 — HTTP semantics](../../00-mental-models/http-semantics.md).
 
 ## Why it exists (what came before)
 
 "AAA" comes from network access, where a network access server asked a central server to
 authenticate a user, authorize the session and account for it. RADIUS accounting (RFC 2866, 2000)
-carries "accounting information between a Network Access Server and a shared Accounting Server":
-session start and stop, octets and packets, which is billing data. Backends kept the three words.
+carries "accounting information between a Network Access Server and a shared Accounting Server",
+which was billing data. Backends kept the three words.
 
 HTTP muddled them early: the header that carries credentials is `Authorization`, and "not
 authenticated" is `401 Unauthorized`. Code inherits the muddle, as an `authorize` middleware that only
@@ -216,7 +216,8 @@ export function buildApp(verify: Verify, articles: Articles) {
 }
 ```
 
-Both runtimes gave the same results, and `audit` recorded every row except the 401s:
+Both runtimes gave the same results. `audit` recorded every row but the 401s, whose record this
+example leaves to the authentication step (item 4 above) for brevity.
 
 | Request to publish draft 1 | Status | `WWW-Authenticate` |
 |---|---|---|
@@ -335,14 +336,13 @@ error. Recommendation: pass the principal into the service layer; keep an ambien
 
 Checked in this session:
 
-- RFC 9110 §11.6.1, §15.5.2, §15.5.4, §15.5.5; RFC 6750 §3, §3.1; RFC 2866 abstract and attributes.
+- RFC 9110 §11.6.1, §15.5.2, §15.5.4, §15.5.5; RFC 6750 §3, §3.1; RFC 2866 abstract.
 - Smallest example type-checked (`mypy --strict`, `tsc --strict`) and run: FastAPI 0.168.3, Python
   3.14.8; Express 5.3.0, Node 24.24.0. Find the bug and fix: SQLite 3.46.1, default transaction mode.
 
 Not checked:
 
 - How particular clients react to 401 and 403 (refresh, retry, login dialogs): a risk, not observed.
-- How gateways and identity providers forward identity upstream.
 - RFC 2865 (RADIUS authentication and authorization); only RFC 2866 was read.
 
 ## Sources

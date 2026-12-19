@@ -20,7 +20,9 @@ puts it as four questions:
 
 Each question has a working tool.
 
-**What are we working on: a data-flow diagram (DFD).** It has four kinds of element:
+**What are we working on: assets, actors and a data-flow diagram (DFD).** Assets are what an
+attacker wants, or what the business loses if they are harmed; they anchor every impact rating. Actors
+are the people and systems that act on the service, honest or not. The DFD has four kinds of element:
 
 - **external entities**: people and outside systems the service does not control;
 - **processes**: code that runs;
@@ -103,8 +105,11 @@ thumbnails.
   F4, the browser returning from the identity provider with an authorization code. F5, the API
   exchanging that code with the provider. F6 and F7, the API writing rows and image bytes. F8, the
   worker reading an upload. F9, the worker writing thumbnails.
-- **Elements.** External entities: Reader, Author, Admin, Identity provider. Processes: API, Image
-  worker. Data stores: PostgreSQL (articles, users, roles) and the object store (images).
+- **Assets.** Embargoed drafts; author and admin accounts; the admin role; the integrity of published
+  articles; availability of public pages.
+- **Elements.** External entities, which are also the actors: Reader, Author, Admin, Identity provider.
+  Processes: API, Image worker. Data stores: PostgreSQL (articles, users, roles) and the object store
+  (images).
 - **Boundaries.** TB1 is the internet. TB2 separates author from admin rights inside the API. TB3 is
   the service network. TB4 is the third-party identity provider. TB5 surrounds the worker, which parses
   bytes an author chose.
