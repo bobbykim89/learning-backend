@@ -3,7 +3,7 @@ title: "Account lifecycle security: verification, password reset, enumeration re
 phase: 03-security
 section: authentication
 status: learning
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 
 ## What it is
@@ -134,9 +134,9 @@ async def reset_password(token: str, new_password: str) -> bool:
     user = next((u for u in users_by_email.values() if u.id == user_id), None)
     if user is None:
         return False
-    user.password_hash = await asyncio.to_thread(hash_password, new_password)
     for d in [d for d, t in tokens.items() if t.user_id == user.id]:
-        del tokens[d]  # every other outstanding link for this user
+        del tokens[d]  # every other link for this user, before the first await
+    user.password_hash = await asyncio.to_thread(hash_password, new_password)
     end_sessions(user.id)
     in_background(send_email("password-changed", user.email, ""))  # the notice
     return True
@@ -195,8 +195,8 @@ export async function resetPassword(token: string, newPassword: string): Promise
   const userId = redeem(token, "reset-password");
   const user = [...usersByEmail.values()].find((u) => u.id === userId);
   if (!user) return false;
+  for (const [d, t] of tokens) if (t.userId === user.id) tokens.delete(d); // other links, pre-await
   user.passwordHash = await hashPassword(newPassword);
-  for (const [d, t] of tokens) if (t.userId === user.id) tokens.delete(d); // other links
   endSessions(user.id);
   inBackground(() => sendEmail("password-changed", user.email, ""));
   return true;
@@ -213,6 +213,8 @@ export async function login(email: string, password: string): Promise<User | und
 runs synchronously up to its first `await`. Called directly, both gave the same results: a reset link
 worked once; a second use, an expired token, a verification token and an older reset link all failed;
 the sessions and the old password were gone. An unknown address got the same response and no email.
+Two links redeemed at once: one reset, one failure, as the other links die before the hash's `await`.
+A shared store needs that deletion in the redeeming transaction, or a reset version checked on write.
 
 **Measured timing.** The naive handlers, not shown, differ from the code above only here: the naive
 reset looks the user up and awaits `send_email` in the handler when the account exists; the naive

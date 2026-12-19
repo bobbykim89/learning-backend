@@ -3,7 +3,7 @@ title: "MFA: TOTP, WebAuthn/passkeys, recovery codes"
 phase: 03-security
 section: authentication
 status: learning
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 
 ## What it is
@@ -126,6 +126,7 @@ export async function checkTotp(f: SecondFactor, code: string, now = Date.now() 
     afterTimeStep: f.lastStep,
   });
   if (!result.valid || !("timeStep" in result)) return false;
+  if (result.timeStep <= f.lastStep) return false; // another call took this step during the await
   f.lastStep = result.timeStep;
   return true;
 }
@@ -328,8 +329,9 @@ attacker can run up. If offered, it sits beside an unrestricted option.
 
 - **TOTP secrets in a plain column.** A database leak hands over every second factor until users
   re-enroll; a password change does not replace the secret (OWASP).
-- **Replay state per instance.** `last_step` needs a conditional update (`... WHERE last_step < $1`),
-  or two instances accept one code: the race in [Refresh tokens](refresh-tokens.md).
+- **Replay state checked, then written.** Two requests with one code race between the check and the
+  write, across instances, threads or an `await` (hence the TypeScript's re-check). Shared state needs
+  a conditional update (`... WHERE last_step < $1`): the race in [Refresh tokens](refresh-tokens.md).
 - **MFA on one door only.** "A common area that is missed" (OWASP): a separate API or mobile login.
 - **A recovery path weaker than the second factor.** If an emailed link turns MFA off, the mailbox
   is the real second factor.
