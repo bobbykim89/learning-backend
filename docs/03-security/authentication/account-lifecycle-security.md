@@ -43,8 +43,11 @@ example "Login failed; Invalid user ID or password." and "A link to activate you
 emailed to the address provided.", with the same status code. Sign-up for a taken address emails its
 owner instead of saying so on screen. Time leaks too: OWASP's example is the "quick exit", a login
 that skips the password check for an unknown user, and the Forgot Password sheet asks for responses
-"in a consistent amount of time". Throttling "prevents an attacker from applying the enumeration at
-scale" ([Rate limiting and abuse prevention](../data-protection-and-operations/rate-limiting-as-security.md)).
+"in a consistent amount of time". Sign-up's gap is probably the widest, though unmeasured here: a
+new address pays for a password hash (about 17 ms in the login rows below), a taken one only queues
+an email. The taken-address path must cost what creating an account costs: hash the submitted
+password anyway, or move both paths into the same background job. Throttling "prevents an attacker
+from applying the enumeration at scale" ([Rate limiting and abuse prevention](../data-protection-and-operations/rate-limiting-as-security.md)).
 
 **Ending sessions.** "Every session" means the user's server-side sessions and refresh-token families
 (`revoke_user` in [Refresh tokens](refresh-tokens.md)). A self-contained access token keeps working
@@ -221,18 +224,19 @@ one connection, after 50 warm-ups. Medians in milliseconds, 10th–90th percenti
 | Login, above | 17.44 (17.22–18.46) | 17.44 (17.21–18.43) | 17.14 (16.72–18.23) | 17.13 (16.72–18.28) |
 
 Setup: AMD Ryzen 7 5800X (8 cores, 16 threads), Linux, a shared desktop (load average 1.3 to 4.5; one
-Python run disturbed by other load was repeated);
-Python 3.14.8 with FastAPI 0.168.3, uvicorn 0.58.0 (one worker) and httpx 0.29.0 for the port; Node
-24.24.0 with Express 5.3.0 and the built-in `fetch`; Argon2id at m=19456, t=2 (argon2-cffi 25.1.0,
-argon2 0.45.3). A real mail provider is farther away than a local stub, so the naive gap is a floor.
+Python run disturbed by other load was repeated); Python 3.14.8 with FastAPI 0.168.3, uvicorn 0.58.0
+(one worker) and httpx 0.29.0 for the port; Node 24.24.0 with Express 5.3.0 and the built-in `fetch`;
+Argon2id at m=19456, t=2 (argon2-cffi 25.1.0, argon2 0.45.3). A real mail provider is farther away
+than a local stub, so the naive gap is a floor. A first fix that stopped awaiting the send but kept the
+lookup in the handler still left 0.12 ms in Express (n=400).
 
-- A first fix that stopped awaiting the send but still looked the user up in the handler left a
-  0.12 ms gap in Express (n=400). Moving the lookup into the background job removed it.
-- The job still runs in the web process. In Python, a request sent right after a reset for an existing
-  address took 1.14 ms, against 0.78 ms after an unknown one (medians, n=1,000); with 5 ms between
-  requests the gap was gone, and Node showed none. A separate worker
-  ([Phase 6 — Task queues in practice](../../06-async-and-distributed/task-queue-libraries.md)) moves
-  the work out; not measured.
+In Python the job above is a partial fix. It leaves the reset response flat, but it runs on the same
+event loop, and the next request pays for it: sent right after a reset for an existing address, a
+request took 1.14 ms (p90 1.37), against 0.78 ms (p90 0.98) after an unknown one (n=1,000), a third
+of the naive gap. An attacker chooses when to send, so pairing each reset with an immediate follow-up
+reads it. Node showed no such gap here (0.56 against 0.55 ms). A separate worker
+([Phase 6 — Task queues in practice](../../06-async-and-distributed/task-queue-libraries.md)) takes
+the work out of the process; not measured.
 
 ### Find the bug
 
@@ -308,9 +312,9 @@ compromise; a signed-in change ends the others or offers to.
 - **Is membership itself sensitive (health, dating, a business's customer list)?** Then generic
   sign-up too, with an email to the existing owner, and accept the support cost. If membership is
   public anyway (public profiles, usernames on posts), generic messages buy little: throttle instead.
-- **Does the reset handler call something slow only when the account exists?** Then move the whole
-  job, lookup included, out of the handler, and measure. If it already does the same work for every
-  address, measure before adding a queue.
+- **Does the reset handler call something slow only when the account exists?** If the signal matters,
+  move the job, lookup included, out of the process to a queue; out of the handler alone was enough in
+  Node here, not in Python. If it already does the same work for every address, measure first.
 - **Is every session server-side state?** Then a reset ends them by the next request. If access tokens
   are JWTs checked without a lookup, they live until `exp`: keep them short or add a per-request check.
 - **Does the account have a second factor?** Then the emailed link replaces only the password, and the
@@ -341,6 +345,7 @@ Checked in this session:
 Not checked:
 
 - Timing over a network, under concurrent load, with a real mail provider, or with a separate worker.
+- Sign-up timing for a new against a taken address: unmeasured; there is no sign-up snippet here.
 - `Referrer-Policy` on the reset page, in a browser; how identity providers handle all of this.
 
 ## Sources

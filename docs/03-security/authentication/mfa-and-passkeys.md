@@ -125,10 +125,12 @@ export async function checkTotp(f: SecondFactor, code: string, now = Date.now() 
 }
 ```
 
-pyotp has no window or replay check, so the Python loops; otplib has both, and the `in` check narrows
-its result type. pyotp 2.12.5 (Python 3.14.8) and otplib 13.6.0 (Node 24.24.0) both reproduced the 18
-vectors of RFC 6238 Appendix B (SHA-256 and SHA-512 need the 32- and 64-byte seeds of its Appendix A
-code), and gave the same results for a code entered mid-step T:
+pyotp's `verify(valid_window=1)` has a window, but a symmetric one that also accepts T+1, and leaves
+storing the last step to the caller (`verify_and_get_timecode` returns the matched step for that), so
+the Python loops over T−1 and T itself. otplib takes a one-sided window and the last step; the `in`
+check narrows its result type. pyotp 2.12.5 (Python 3.14.8) and otplib 13.6.0 (Node 24.24.0) both
+reproduced the 18 vectors of RFC 6238 Appendix B (SHA-256 and SHA-512 need the 32- and 64-byte seeds
+of its Appendix A code), and gave the same results for a code entered mid-step T:
 
 | Code from step | Accepted? |
 |---|---|
@@ -161,6 +163,8 @@ def finish_registration(session: dict[str, bytes], user_id: str, response: str) 
     reg = verify_registration_response(
         credential=response, expected_challenge=session.pop("challenge"),
         expected_rp_id=RP_ID, expected_origin=ORIGIN, require_user_verification=True)
+    if reg.credential_id in credentials:  # never replace a key on file (WebAuthn L3 §7.1)
+        raise ValueError("credential ID already registered")
     credentials[reg.credential_id] = Credential(
         user_id, reg.credential_public_key, reg.sign_count,
         reg.credential_device_type == CredentialDeviceType.MULTI_DEVICE)
@@ -190,21 +194,22 @@ export async function finishRegistration(session: { challenge?: string }, userId
   });
   if (!verified) throw new Error("registration failed");
   const { credential, credentialDeviceType } = registrationInfo;
+  if (credentials.has(credential.id)) throw new Error("credential ID already registered"); // §7.1
   credentials.set(credential.id, { userId, publicKey: credential.publicKey,
     counter: credential.counter, backupEligible: credentialDeviceType === "multiDevice" });
 }
 ```
 
-Run behind FastAPI 0.168.3 (webauthn 3.1.0) and Express 5.3.0 (@simplewebauthn/server 14.2.1) with RP
-ID `shop.localhost` and origin `http://shop.localhost:<port>` (localhost names are secure contexts),
-in headless Chromium 161.0.8219.4 with CDP virtual authenticators, with the same results in both:
-
-| Run | Result |
-|---|---|
-| Authenticator set to back keys up, then one that does not | registered; `backup_eligible` true, then false |
-| Server expecting another origin | 400, origin mismatch, nothing stored |
-| A page on `shop-login.localhost` asks for RP ID `shop.localhost` | `SecurityError` in the browser |
-| The same page asks for its own RP ID | `NotAllowedError`: no key for that site |
+The ID check matters because "none" attestation signs nothing at registration: anyone who learns a
+credential ID can send it with their own public key, and an unconditional write hands them that
+record. Run behind FastAPI 0.168.3 (webauthn 3.1.0) and Express 5.3.0 (@simplewebauthn/server
+14.2.1) with RP ID `shop.localhost` and origin `http://shop.localhost:<port>` (localhost names are
+secure contexts), in headless Chromium 161.0.8219.4 with CDP virtual authenticators, both runtimes
+agreed. An authenticator set to back keys up registered with `backup_eligible` true, one that does
+not with false; a server expecting another origin answered 400 and stored nothing; a page on
+`shop-login.localhost` asking for RP ID `shop.localhost` got `SecurityError` from the browser, and
+`NotAllowedError` (no key for that site) for its own. A key sent under another user's credential
+ID was refused with 400; without the check, the record became the sender's.
 
 ### Find the bug
 
@@ -242,6 +247,7 @@ secondStep.post("/login/key", async (req, res) => {
     const { verified, authenticationInfo } = await verifyAuthenticationResponse({
       response: req.body, expectedChallenge, expectedOrigin: ORIGIN, expectedRPID: RP_ID,
       credential: { id: req.body.id, publicKey: credential.publicKey, counter: credential.counter },
+      requireUserVerification: false,
     });
     if (!verified) return res.sendStatus(401);
     credential.counter = authenticationInfo.newCounter;
@@ -258,14 +264,15 @@ secondStep.post("/login/key", async (req, res) => {
 `credentials.get(req.body.id)` finds whichever registered key the response names, and nothing checks
 that it belongs to `pendingUserId`. Mallory, who has Ana's password, registers a key on her own
 account, passes Ana's password step and signs the challenge with her own key, which verifies; the
-session becomes Ana's. `allowCredentials` is a hint to the browser, and Mallory's script empties it. WebAuthn Level 3 §7.2: if the user was
-identified before the ceremony, "verify that the identified user account contains a credential
-record whose id equals credential.rawId"; and if `allowCredentials` is not empty, "verify that
-credential.id identifies one of the public key credentials listed".
+session becomes Ana's. `allowCredentials` is a hint to the browser, and Mallory's script empties it.
+WebAuthn Level 3 §7.2: if the user was identified before the ceremony, "verify that the identified
+user account contains a credential record whose id equals credential.rawId"; and if `allowCredentials`
+is not empty, "verify that credential.id identifies one of the public key credentials listed".
 
-Reproduced in headless Chromium 161.0.8219.4 (a fresh profile and virtual authenticator per person)
-against Express 5.3.0 on 127.0.0.1: Mallory's key step returned 204 and her `GET /me` returned
-`ana@example.test`; with the fix, both 401. Ana's own sign-in worked in both versions.
+Reproduced in headless Chromium 161.0.8219.4 (a fresh profile and virtual authenticator per person,
+presence only at the key step) against Express 5.3.0 on 127.0.0.1: Mallory's key step returned 204
+and her `GET /me` returned `ana@example.test`; with the fix, both 401. Ana's own sign-in worked in
+both versions.
 
 Fix: accept only a key registered to the account whose password was checked. The lookup becomes:
 
@@ -326,7 +333,8 @@ Checked in this session:
 
 - NIST SP 800-63B-4 (final) §2.2.2, §3.1.3, §3.1.3.3, §3.1.4.2, §3.2.5, §3.2.9, §4.1.2.1, §4.2.1.1,
   §4.2.2.2, §4.2.3, Appendix B, glossary; RFC 6238 §4–§6, Appendices A, B; RFC 4226 R6; WebAuthn L3
-  §4, §6.1.3, §7.2, §13.4.9, §14.6.1; OWASP MFA Cheat Sheet (GitHub source, last commit 2026-12-05).
+  §4, §6.1.3, §7.1, §7.2, §13.4.9, §14.6.1; OWASP MFA Cheat Sheet (GitHub source, last commit
+  2026-12-05).
 - Snippets type-checked (`mypy --strict`, `tsc --strict`) and run with the versions above; Find the
   bug reproduced in the browser and the fix shown to stop it.
 
@@ -344,6 +352,6 @@ Not checked:
 - [NIST SP 800-63B-4 — Authentication and Authenticator Management](https://pages.nist.gov/800-63-4/sp800-63b.html), §2.2.2, §3.1.3–§3.1.4, §3.2.5, §3.2.9, §4.1.2, §4.2, §4.6, Appendix B
 - [RFC 6238 — TOTP: Time-Based One-Time Password Algorithm](https://www.rfc-editor.org/rfc/rfc6238), §4–§6, Appendices A and B
 - [RFC 4226 — HOTP: An HMAC-Based One-Time Password Algorithm](https://www.rfc-editor.org/rfc/rfc4226), §4
-- [W3C Web Authentication Level 3](https://www.w3.org/TR/webauthn-3/), §4, §6.1.3, §7.2, §13.4.9, §14.6.1
+- [W3C Web Authentication Level 3](https://www.w3.org/TR/webauthn-3/), §4, §6.1.3, §7.1, §7.2, §13.4.9, §14.6.1
 - [OWASP Multifactor Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html) (read 2026-12-18)
 - [pyotp](https://pyauth.github.io/pyotp/), [otplib](https://otplib.yeojz.dev/), [py_webauthn](https://github.com/duo-labs/py_webauthn), [SimpleWebAuthn](https://simplewebauthn.dev/)
