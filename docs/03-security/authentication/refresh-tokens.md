@@ -251,11 +251,12 @@ def refresh(presented: str) -> tuple[str, str] | None:
 Every rotation starts a new 30 days: `new_refresh_token` dates each token's expiry from *now*, so the
 code enforces 30 days without use, not 30 days since sign-in. Whoever holds the phone, or a copy of
 its refresh token, refreshes at least every 30 days and stays signed in for ever; reuse detection never
-fires, because the owner's other devices are in other families. RFC 10017 (browser-based apps,
-August 2026) §6.3.2.3: servers "MUST NOT, upon issuing a rotated refresh token, extend the lifetime of
-the new refresh token beyond the lifetime of the initial refresh token if the refresh token has a
-preestablished expiration time"; OAuth 2.1 (draft-ietf-oauth-v2-1-18, still a draft) §9.3.2 says the
-same.
+fires, because the owner's other devices are in other families. The app's own rule, 30 days from
+sign-in, is what the code breaks. Two rules stated for browser apps say the same, and apply here by
+analogy: RFC 10017 (August 2026) §6.3.2.3, servers "MUST NOT, upon issuing a rotated refresh token,
+extend the lifetime of the new refresh token beyond the lifetime of the initial refresh token if the
+refresh token has a preestablished expiration time"; and OAuth 2.1 (draft-ietf-oauth-v2-1-18, still a
+draft) §9.3.2, "Refresh Tokens for Browser-Based Applications".
 
 Reproduced by calling the code with the clock moved and the stolen token refreshed every six days: on
 day 90 it still got access tokens. With the fix, refreshes worked until day 24 and were refused on

@@ -284,7 +284,9 @@ evidence of compromise.
 - **bcrypt's 72 bytes, handled differently.** Node `bcrypt` 6.0.0 silently ignored bytes after the 72nd:
   a hash of 72 `a`s plus `X` verified against 72 `a`s plus `Y`. Python `bcrypt` 5.1.0 raised
   `ValueError: password cannot be longer than 72 bytes`, a 500 if login does not catch it. NIST requires
-  the whole password to be verified. Cap bcrypt input at 72 bytes, or pre-hash as OWASP describes:
+  the whole password to be verified. For legacy hashes, refuse input over 72 bytes, as the example
+  does. If bcrypt stores new passwords, a 72-byte cap conflicts with NIST's SHOULD to permit 64
+  characters (64 multi-byte characters exceed 72 bytes), so pre-hash as OWASP describes:
   `bcrypt(base64(hmac-sha384(data:$password, key:$pepper)), $salt, $cost)`.
 - **Login as a denial-of-service lever.** OWASP: a high work factor lets an attacker exhaust "the
   server's CPU with a large number of login attempts". With Argon2id each login in progress also holds

@@ -14,7 +14,8 @@ Phase 3 these words have one meaning each:
 
 - A **session** is the authenticated state a login starts and that logout or expiry ends. NIST SP
   800-63B-4 §5.1: its continuity "SHALL be based on the possession of a session secret that is issued
-  by the session host at the time of authentication".
+  by the session host at the time of authentication". A session that exists before login, a guest's
+  or one waiting for a second factor, is a *pre-login session*: the same mechanism, nobody signed in.
 - A **token** is a credential string presented with requests. RFC 6750 §1.2's *bearer token* is one
   that "any party in possession of the token" can use. Tokens come in two kinds:
   - an **opaque token** is random and means nothing without the server's store, so the server checks
@@ -68,8 +69,8 @@ tokens, or any credential in `localStorage` or `sessionStorage`."
 ## Why it exists (what came before)
 
 Server-side sessions came first: state in the server's memory, its key in a cookie. Many servers
-brought shared session stores or sticky load balancing. JWT (RFC 7519, May 2015) came with OAuth 2.0
-and OpenID Connect, where parties that share no database must verify an identity provider's
+brought shared session stores or sticky load balancing. JWT (RFC 7519, May 2015) grew out of the OAuth
+and OpenID Connect work, where parties that share no database must verify an identity provider's
 assertion. "Stateless" then spread to plain browser logins, which pay the revocation cost without
 having many verifiers.
 
@@ -204,9 +205,9 @@ The Python JWTs were 16 characters longer: PyJWT's header also carries `"typ":"J
 
 ### Find the bug
 
-Guests get a session too, with no `userId`, so their cart survives until checkout. At sign-in the
-guest's session becomes a signed-in one. The login route checks the password, then calls `signIn`
-with the `sid` cookie it received and sets the cookie to the ID returned.
+Guests get a session too, with no `userId`, so their cart survives until checkout, and the guest's
+cart carries over at sign-in. The login route checks the password, then calls `signIn` with the `sid`
+cookie it received and sets the cookie to the ID returned.
 
 ```typescript
 import { randomBytes } from "node:crypto";
@@ -285,9 +286,10 @@ cookie session at the edge of the system and short-lived JWTs between its servic
 - **Must logout, a password change or a disabled account take effect on the next request?** Then a
   server-side session, or a JWT with a denylist read on every request. If a lag of the JWT's
   lifetime is acceptable, short-lived JWTs alone.
-- **Is the client a browser using one site?** Then a session ID in a cookie; a JWT would save one
-  lookup and add size and the revocation problem. If the clients are native apps or other companies'
-  servers, a token in the `Authorization` header fits better than a cookie.
+- **Does the application that checks the credential also issue it?** Then a session ID, in a cookie
+  for a browser or the `Authorization` header for a native app; a JWT would save one lookup and add
+  size and the revocation problem. If another party issues it (an identity provider, or an
+  authorization server for other companies' clients), a JWT verified with the issuer's public key.
 - **Do several independent services authenticate the same caller?** Then signed JWTs, verified with a
   published public key, spare each service a call. If one application serves every request, the
   session lookup is one read in a process that already has a database connection.

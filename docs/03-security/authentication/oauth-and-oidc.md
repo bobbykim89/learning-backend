@@ -15,11 +15,12 @@ API, and tells the client nothing it should rely on about who signed in.
 
 **OpenID Connect** (OIDC) adds identity. OIDC Core 1.0 §2: "The primary extension that OpenID Connect
 makes to OAuth 2.0 to enable End-Users to be Authenticated is the ID Token". The authorization server
-is then an *OpenID provider*, in this part an **identity provider**. The **ID token** is a JWT whose
-`aud` "MUST contain the OAuth 2.0 client_id of the Relying Party": it tells the client who signed in,
-and goes to no API. Validating it is [JWT correctly](jwt-correctly.md); "token" is defined in
-[Session cookies vs JWTs](sessions-vs-jwts.md). Clients are *confidential*, servers that can keep a
-secret, or *public*, browser and native apps that cannot (RFC 6749 §2.1).
+is then an *OpenID provider*, the role an [identity provider](identity-providers.md) plays in OIDC.
+The **ID token** is a JWT whose `aud` "MUST contain the OAuth 2.0 client_id of the Relying Party": it
+tells the client who signed in, and goes to no API. Validating it is [JWT
+correctly](jwt-correctly.md); "token" is defined in [Session cookies vs JWTs](sessions-vs-jwts.md).
+Clients are *confidential*, servers that can keep a secret, or *public*, browser and native apps that
+cannot (RFC 6749 §2.1).
 
 **Authorization code with PKCE**, step by step:
 
@@ -40,15 +41,17 @@ A code lives "10 minutes" at most (RFC 6749 §4.1.2, RECOMMENDED); a reused code
 server "SHOULD revoke (when possible) all tokens previously issued based on that authorization code".
 
 **Who must use PKCE.** RFC 9700 (January 2025) §2.1.1: "Public clients MUST use PKCE"; confidential
-clients: "RECOMMENDED", or confidential OIDC clients "MAY use the nonce parameter" instead. The OAuth
-2.1 draft (draft-ietf-oauth-v2-1-18, December 2026, not yet an RFC) §7.5.1.1 requires PKCE unless the
-client is confidential *and* the server has "reasonable assurance" it checks `nonce`; §7.5.2 forbids
-the `plain` method.
+clients: "RECOMMENDED"; "With additional precautions, described in Section 4.5.3.2, confidential
+OpenID Connect ... clients MAY use the nonce parameter" instead. The OAuth 2.1 draft
+(draft-ietf-oauth-v2-1-18, December 2026, not yet an RFC) §7.5.1.1 requires PKCE unless the client is
+confidential *and* the server has "reasonable assurance" it checks `nonce`; §7.5.2 forbids the `plain`
+method.
 
 **Redirect URIs.** The server sends the code wherever the accepted `redirect_uri` points. RFC 9700
 §2.1: servers "MUST utilize exact string matching except for port numbers in localhost redirection
-URIs of native apps"; §4.1.3 explains why patterns fail. Under a pattern, any page that forwards the
-browser onwards (an *open redirector*) passes the code on, and §2.1 forbids open redirectors.
+URIs of native apps"; §4.1.3 explains why patterns fail. Under a pattern, an *open redirector* (a page
+that forwards the browser onwards) can pass the code on, if it forwards the query or the next page's
+`Referer` carries it (§4.1.2, §4.2); §2.1 forbids open redirectors.
 
 **Client credentials** (RFC 6749 §4.4): a machine client with no user authenticates and gets a token
 for itself; "A refresh token SHOULD NOT be included" (§4.4.3). **Device authorization** (RFC 8628):
@@ -75,7 +78,8 @@ PKCE, `state` and `nonce`, then a server-side session of its own, whose opaque I
 `store` is a shared key-value store with expiry: `put` with a lifetime in seconds, `get`, and
 `take`, which reads and deletes. Authlib's Starlette integration keeps the three values in
 Starlette's session, a signed cookie that carries its contents; after sign-in that cookie holds only
-the session ID, so signing out can end the session on the server.
+the session ID, so signing out can end the session on the server. Cookie names carry the `__Host-`
+prefix ([Cookie security](cookie-security.md)).
 
 ```python
 import os
@@ -92,8 +96,8 @@ ISSUER = "https://id.example.test/realms/shop"
 REDIRECT_URI = "https://shop.example.test/callback"  # registered exactly
 
 app = FastAPI()
-app.add_middleware(SessionMiddleware, secret_key=os.environ["SESSION_SECRET"],
-                   https_only=True, same_site="lax", max_age=8 * 3600)
+app.add_middleware(SessionMiddleware, secret_key=os.environ["SESSION_SECRET"], https_only=True,
+                   session_cookie="__Host-session", same_site="lax", max_age=8 * 3600)
 oauth = OAuth()
 oauth.register(
     "idp", client_id="shop-web", client_secret=os.environ["CLIENT_SECRET"],
@@ -139,7 +143,7 @@ app.get("/login", async (_req, res) => {
     verifier: oidc.randomPKCECodeVerifier() };
   const loginId = randomBytes(32).toString("base64url");
   await store.put(`login:${loginId}`, login, 600);
-  res.cookie("login", loginId, { ...cookie, maxAge: 600_000 });
+  res.cookie("__Host-login", loginId, { ...cookie, maxAge: 600_000 });
   res.redirect(oidc.buildAuthorizationUrl(config, {
     redirect_uri: REDIRECT_URI, scope: "openid email", state: login.state, nonce: login.nonce,
     code_challenge: await oidc.calculatePKCECodeChallenge(login.verifier),
@@ -148,8 +152,8 @@ app.get("/login", async (_req, res) => {
 });
 
 app.get("/callback", async (req, res) => {
-  const login = await store.take<Login>(`login:${req.cookies.login}`);
-  res.clearCookie("login", cookie);
+  const login = await store.take<Login>(`login:${req.cookies["__Host-login"]}`);
+  res.clearCookie("__Host-login", cookie);
   if (!login) return void res.status(400).send("no sign-in in progress");
   // Checks state, sends the verifier, validates the ID token and its nonce.
   const tokens = await oidc.authorizationCodeGrant(config, new URL(req.originalUrl, ORIGIN), {
@@ -158,7 +162,7 @@ app.get("/callback", async (req, res) => {
   const { iss, sub } = tokens.claims()!;
   const sid = randomBytes(32).toString("base64url");
   await store.put(`session:${sid}`, { iss, sub }, 8 * 3600);
-  res.cookie("sid", sid, { ...cookie, maxAge: 8 * 3600_000 });
+  res.cookie("__Host-sid", sid, { ...cookie, maxAge: 8 * 3600_000 });
   res.redirect("/");
 });
 ```
@@ -204,7 +208,7 @@ Run against Keycloak 26.8.3 (development mode, HTTPS on 127.0.0.1) with Authlib 
 
 | Step | Observed on Keycloak 26.8.3 |
 |---|---|
-| Sign in through either app | session holds `iss` and `sub` (read via a `/me` route added for the run); cookie `HttpOnly; Secure; SameSite=Lax` |
+| Sign in through either app | session holds `iss` and `sub` (read via a `/me` route added for the run); cookies `__Host-session`, `__Host-login`, `__Host-sid` set `HttpOnly; Secure; SameSite=Lax`, `Path=/`, no `Domain` |
 | Same callback URL again; or `state` altered | rejected by both apps |
 | `redirect_uri` with extra path or query, `/Callback`, trailing slash, other port | `Invalid parameter: redirect_uri` |
 | Client registered as `http://localhost:18701/*`, asked for `/logout?next=https://evil.test` | accepted |
@@ -243,7 +247,7 @@ app.get("/callback", async (req, res) => {
   const { iss, sub } = tokens.claims()!;
   const sid = randomBytes(32).toString("base64url");
   await store.put(`session:${sid}`, { iss, sub }, 8 * 3600);
-  res.cookie("sid", sid, { ...cookie, maxAge: 8 * 3600_000 });
+  res.cookie("__Host-sid", sid, { ...cookie, maxAge: 8 * 3600_000 });
   res.redirect("/");
 });
 ```
@@ -275,30 +279,36 @@ line in `/login` becomes the first three lines; the first two lines of `/callbac
 ```typescript
   const loginId = randomBytes(32).toString("base64url");
   await store.put(`login:${loginId}`, login, 600);
-  res.cookie("login", loginId, { ...cookie, maxAge: 600_000 });
+  res.cookie("__Host-login", loginId, { ...cookie, maxAge: 600_000 });
 // ...
-  const login = await store.take<Login>(`login:${req.cookies.login}`);
-  res.clearCookie("login", cookie);
+  const login = await store.take<Login>(`login:${req.cookies["__Host-login"]}`);
+  res.clearCookie("__Host-login", cookie);
   if (!login) return void res.status(400).send("no sign-in in progress");
 ```
+
+Keep the prefix. With the cookie named `login`, a page on `blog.shop.localhost` that set
+`login=<her ID>; Domain=shop.localhost` signed the victim in as Mallory at `www.shop.localhost`; as
+`__Host-login`, Chromium dropped it and the callback got 400. A plain-HTTP attacker can plant one too
+([Cookie security](cookie-security.md)).
 
 </details>
 
 ## Tradeoffs & when it's wrong
 
 **Where a browser app's OAuth client runs.** RFC 10017 (August 2026) §6 lists three patterns "in
-decreasing order of security". For the browser as client: no backend, static hosting, APIs called
-from the page. Against: a public client, so PKCE without a secret, and tokens in JavaScript that any
-script running in the page can use (§5). For a backend for frontend (BFF, §6.1), a confidential
-client holding the tokens and giving the browser only a session cookie: tokens never reach the page.
-Against: a server in every API call's path, CSRF to defend, one more service to run. Recommendation:
-a BFF whenever the app has a backend; if it calls only its own API, OIDC to sign in and its own
-session, without OAuth between frontend and backend (§7.1).
+decreasing order of security"; this argues the first and the last. For the browser as client: no
+backend, static hosting, APIs called from the page. Against: a public client, so PKCE without a
+secret, and tokens in JavaScript that any script running in the page can use (§5). For a backend for
+frontend (BFF, §6.1), a confidential client holding the tokens and giving the browser only a session
+cookie: tokens never reach the page. Against: a server in every API call's path, CSRF to defend, one
+more service to run. Recommendation: a BFF whenever the app has a backend; if it calls only its own
+API, OIDC to sign in and its own session, without OAuth between frontend and backend (§7.1).
 
 **Device flow or code flow.** For the device flow: it works where no sign-in page can be shown.
-Against: remote phishing (RFC 8628 §5.4), where an attacker starts a flow on their own device and
-gets a victim to enter the code; §5.4 recommends telling users they are authorizing a device, as
-Keycloak's consent screen did. Recommendation: only for devices without a usable browser.
+Against: remote phishing (RFC 8628 §5.4), where an attacker starts a flow on their own device and gets
+a victim to enter the code; §5.4 recommends telling users they are authorizing a device and confirming
+it is in their possession; Keycloak's screen read "Grant Access to tv-app" and confirmed nothing.
+Recommendation: only for devices without a usable browser.
 
 **Client credentials for jobs.** For: the job has its own identity, scopes and revocation, and does
 not depend on a person's account. Against: a secret to store and rotate, and whoever holds it is the
@@ -312,8 +322,8 @@ job; OIDC Core §9's `private_key_jwt` signs with a key instead. The wider choic
   that API's audience and scopes (RFC 9700 §2.3).
 - **Does a backend serve the browser app?** Then a BFF: a confidential client with PKCE, tokens on the
   server. With no backend, a public client that holds tokens in the page.
-- **Can the device show a browser and take input?** If not, the device flow, with a consent screen
-  naming the client. If it can, the code flow: the device flow would add phishing for nothing.
+- **Can the device show a browser and take input?** If not, the device flow, its consent screen naming
+  the device and asking the user to confirm holding it. If it can, the code flow: no phishing added.
 - **Does the job act for no user?** Then client credentials, its own client and scopes. If it reads a
   person's data, a flow that person approves, so that they can revoke it.
 - **Does the client accept sign-ins from more than one authorization server?** Then a mix-up defence:
@@ -322,8 +332,8 @@ job; OIDC Core §9's `private_key_jwt` signs with a key instead. The wider choic
 
 ## Failure modes & operational cost
 
-- **Pattern redirect URIs.** Keycloak 26.8.3 accepted anything under `http://localhost:18701/*`: one open
-  redirect on that host hands out codes. Exact URIs cost a registration per environment.
+- **Pattern redirect URIs.** Keycloak 26.8.3 accepted anything under `http://localhost:18701/*`, where
+  one open redirect can hand out codes (RFC 9700 §4.1.2). Exact URIs mean a registration per environment.
 - **PKCE allowed, not required.** A client without the setting accepted no challenge, the downgrade of
   RFC 9700 §4.8.
 - **Retried code exchanges.** On Keycloak a failed exchange used the code up; a client retrying after a timeout

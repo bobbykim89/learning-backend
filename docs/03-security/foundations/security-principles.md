@@ -8,10 +8,10 @@ updated: 2026-12-18
 
 ## What it is
 
-Four design rules that most security mitigations apply. Three of them come from Saltzer and
-Schroeder's 1975 paper "The Protection of Information in Computer Systems" (section I-A-3, "Design
-Principles"). Each costs something, and the cost is the reason teams skip them. Designing degraded
-operation in general is [Phase 7 — Degraded modes and
+Four design rules that most security mitigations apply. Three of them rest on two principles from
+Saltzer and Schroeder's 1975 paper "The Protection of Information in Computer Systems" (section
+I-A-3, "Design Principles"). Each costs something, and the cost is the reason teams skip them.
+Designing degraded operation in general is [Phase 7 — Degraded modes and
 fallbacks](../../07-reliability-and-operations/degraded-modes.md); this topic marks where security
 forbids the open fallback.
 
@@ -37,8 +37,9 @@ which may go unnoticed in normal use".
 - *Cost:* availability. Every protected route is now only as available as the authorization
   dependency, so that dependency needs the same care as the database.
 
-**Secure defaults** applies the same rule to configuration. The default state of a new route, field,
-deployment or flag is the safe one, and opting into risk takes an explicit, visible act.
+**Secure defaults** is not one of their principles by name; it applies fail-safe defaults to
+configuration. The default state of a new route, field, deployment or flag is the safe one, and
+opting into risk takes an explicit, visible act.
 
 - *Backend example:* a router where every route requires authentication unless it is marked public;
   response models that serialise only listed fields; CORS off until configured; debug endpoints absent
@@ -76,7 +77,7 @@ difficult" to build. Defence in depth came into computing from military doctrine
 Fail-closed around a remote authorization check. A policy service answers `POST /decide` with
 `{"allow": true}` or `{"allow": false}`. The route publishes an article only on an explicit `true`.
 Any failure to get one becomes a 503: a timeout (200 ms in total), a refused connection, a non-2xx
-status, or a body that is not JSON. A 503 is a denial that tells the client it is
+status (a redirect included), or a body that is not JSON. A 503 is a denial that tells the client it is
 retryable and is not about them ([Phase 1 — Error taxonomy](../../01-architecture/api-error-taxonomy.md)).
 `current_principal` is the authentication dependency from
 [Authentication vs authorization vs accounting](authn-authz-accounting.md).
@@ -144,7 +145,7 @@ export async function isAllowed(policyUrl: string, who: Principal, action: strin
     const res = await fetch(`${policyUrl}/decide`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ subject: who.id, action, resource }),
-      signal: AbortSignal.timeout(200),
+      redirect: "error", signal: AbortSignal.timeout(200),
     });
     if (!res.ok) throw new Error(`policy service answered ${res.status}`);
     const body: unknown = await res.json();
@@ -188,7 +189,7 @@ Both were run against a local fake policy service, with the same results:
 |---|---|
 | `{"allow": true}` | 200 |
 | `{"allow": false}`, `{"result": "ok"}`, `{"allow": "true"}`, `[true]` | 403 |
-| 500; answers after 2 s; HTML with status 200; port closed | 503 with `Retry-After: 1` |
+| 500; a 302 to a URL that allows; answers after 2 s; HTML with status 200; port closed | 503, `Retry-After: 1` |
 
 An exception that nobody catches also denies, as a 500, in both frameworks. The danger is code that
 catches too much and carries on.

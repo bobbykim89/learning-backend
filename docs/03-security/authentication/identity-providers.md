@@ -28,7 +28,8 @@ own user ID and a table from (`iss`, `sub`) to it; roles and data hang off your 
 - **Who runs it.** Self-run (Keycloak, open source) means your servers, database, upgrades and on-call;
   hosted (Auth0, Clerk, Cognito) means the vendor's, and their outage is yours.
 - **Getting users in and out.** Whether password hashes can be exported, and which hash formats the
-  next system can import. Without both, leaving means every user resets a password.
+  next system can import. Without both, leaving means every user resets a password, or the old
+  system keeps checking passwords at sign-in until each user has moved.
 - **Federation.** Which protocols, and whether each business customer can bring its own provider.
 - **The sign-in UI.** A hosted page you theme, or components inside your app.
 - **Extension points.** Code that runs during sign-in (to add claims, block a sign-up, migrate a user).
@@ -188,12 +189,13 @@ Fix: link an existing row only on a verified email, and refuse otherwise. The `n
         raise PermissionError("confirm your email address with the identity provider first")
 ```
 
-A verified email gives Mallory nothing she did not have: by the setup, carol's shop account already
-belongs to whoever controls that mailbox. Also require verification at sign-up: with the realm's
-`verifyEmail` on, Keycloak 26.8.3 stopped a new sign-up at its own page until the emailed link was
-followed (here, with no mail server, "Failed to send email"). One cost remains: Mallory's account
-holds carol's email, and Keycloak refused carol's own sign-up ("This email is already associated
-with an existing account") until an admin removes it.
+The key stays (`iss`, `sub`); a verified email only finds the row at the first link, and gives Mallory
+nothing she did not have: by the setup, carol's shop account already belongs to whoever controls that
+mailbox. Also require verification at sign-up: with the realm's `verifyEmail` on, Keycloak 26.8.3
+stopped a new sign-up at its own page until the emailed link was followed (here, with no mail server,
+"Failed to send email"). One cost remains: Mallory's account holds carol's email, and Keycloak refused
+carol's own sign-up ("This email is already associated with an existing account") until an admin
+removes it.
 
 </details>
 
@@ -230,8 +232,8 @@ must stay in its own infrastructure.
   hash export in writing and test an import, as the bcrypt row shows. Unlikely: weigh it less.
 - **Many low-value users, or few high-value ones?** Many (consumer, free tier): per-user pricing
   dominates, so self-run or your own login. Few (B2B): a hosted bill is small against revenue.
-- **Do you already have password users?** Then plan the move: import hashes the provider can read,
-  migrate at sign-in, or link on proof as in the fix; otherwise every user resets.
+- **Do you already have password users?** Then prefer a provider that imports your hash format or
+  migrates at sign-in, or link on proof as in the fix. With none, import support does not matter.
 
 ## Failure modes & operational cost
 

@@ -25,7 +25,8 @@ Three questions about a request, answered at different places in its path. Phase
 
 1. **Authentication**, in middleware or a route dependency, before any handler that needs a principal.
    If a gateway does it ([Phase 5 — API gateways](../../05-api-design/api-gateways.md)), the service
-   must receive the identity in a form it can verify, not as a plain header any client could set.
+   must receive the identity in a form it can verify, or over a path only the gateway can reach, not
+   as a plain header any client could set.
 2. **Coarse authorization**, which needs no object, on the route: "only editors reach `/admin`".
 3. **Object-level authorization**, in the service, where the object is loaded: "may Ana publish
    article 7?" ([Broken object-level authorization](../authorization/broken-object-level-authorization.md);
@@ -70,7 +71,7 @@ parses a token, or a 401 for a permission failure.
 
 Publishing an article. Drafts are visible only to their author and to editors, and only editors may
 publish. A caller who cannot see the draft gets 404, an author who is not an editor gets 403, and
-every outcome is recorded. `verify` and `audit` are ports; verifying a JWT is
+every outcome after authentication is recorded. `verify` and `audit` are ports; verifying a JWT is
 [JWT correctly](../authentication/jwt-correctly.md).
 
 ```python

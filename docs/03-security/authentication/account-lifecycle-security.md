@@ -14,11 +14,14 @@ credentials change. The first two email a **one-time token**: an opaque token in
 [Session cookies vs JWTs](sessions-vs-jwts.md), checked by lookup, good for one use and one purpose.
 
 **Email verification.** An address proves nothing until the user presents a token sent to it; until
-then nothing should rely on it, such as linking accounts ([Identity providers](identity-providers.md)).
-NIST SP 800-63B-4 §4.2.1.2 gives such a confirmation code "the same characteristics as a recovery
-code": at least six decimal digits' worth of randomness, valid at most "24 hours when sent to an email
-address". Changing the address takes full re-authentication (OWASP ASVS 5.0 7.5.1), a confirmation at
-the new address and a notice to the old one (OWASP Authentication Cheat Sheet, read 2026-12-18).
+then nothing should rely on it, such as linking accounts ([Identity
+providers](identity-providers.md)). NIST SP 800-63B-4 §4.2.1.2 sets the rule for verifying a *recovery
+address*: a confirmation code "with the same characteristics as a recovery code", meaning an issued
+recovery code, at least six decimal digits' worth of randomness, valid at most "24 hours when sent to
+an email address". The account's email becomes a recovery address once it receives reset links;
+sign-up verification follows the rule by analogy. Changing the address takes full re-authentication
+(OWASP ASVS 5.0 7.5.1), a confirmation at the new address and a notice to the old one (OWASP
+Authentication Cheat Sheet, read 2026-12-18).
 
 **Password reset tokens.** The OWASP Forgot Password Cheat Sheet (read 2026-12-18) asks that they be
 "Randomly generated using a cryptographically safe algorithm", "Sufficiently long to protect against
@@ -31,11 +34,12 @@ brute-force attacks", "Stored securely", and "Single use and expire after an app
   is a choice); redeeming deletes the token; an email-verification token cannot reset a password.
 - **The link.** It uses HTTPS, and the reset page sends `Referrer-Policy: no-referrer` (OWASP), since
   the token is in its URL.
-- **After the reset.** Every other outstanding link dies, every session ends, and the user is
-  notified (NIST §4.2.3; OWASP). The user then signs in normally: "Don't automatically log the user
-  in" (OWASP). On an account with a second factor, the link replaces only the password; ASVS 6.4.3
-  requires a reset process "that does not bypass any enabled multi-factor authentication mechanisms"
-  ([MFA](mfa-and-passkeys.md)).
+- **After the reset.** Every other outstanding link dies and every session ends, this topic's
+  recommendation (OWASP asks for both after a suspected compromise, and otherwise allows asking the
+  user about sessions); the user is notified (NIST §4.2.3; OWASP). The user then signs in normally:
+  "Don't automatically log the user in" (OWASP). On an account with a second factor, the link replaces
+  only the password; ASVS 6.4.3 requires a reset process "that does not bypass any enabled
+  multi-factor authentication mechanisms" ([MFA](mfa-and-passkeys.md)).
 
 **Enumeration resistance.** The OWASP Authentication Cheat Sheet: for login, password reset and
 account creation, respond "with a generic error message" whether or not the account exists, for
@@ -210,11 +214,12 @@ runs synchronously up to its first `await`. Called directly, both gave the same 
 worked once; a second use, an expired token, a verification token and an older reset link all failed;
 the sessions and the old password were gone. An unknown address got the same response and no email.
 
-**Measured timing.** The naive reset handler looks the user up and awaits `send_email` itself when
-the account exists; the naive login returns before hashing for an unknown email. Each server ran alone
-on 127.0.0.1, its email port posting to a stub mail API on 127.0.0.1 that answered 202 at once. A
-client sent 1,000 requests each for an existing and an unknown address, shuffled, one at a time on
-one connection, after 50 warm-ups. Medians in milliseconds, 10th–90th percentile:
+**Measured timing.** The naive handlers, not shown, differ from the code above only here: the naive
+reset looks the user up and awaits `send_email` in the handler when the account exists; the naive
+login returns before hashing for an unknown email. Each server ran alone on 127.0.0.1, its email port
+posting to a stub mail API on 127.0.0.1 that answered 202 at once. A client sent 1,000 requests each
+for an existing and an unknown address, shuffled, one at a time on one connection, after 50 warm-ups.
+Medians in milliseconds, 10th–90th percentile:
 
 | Handler | Python, existing | Python, unknown | Node, existing | Node, unknown |
 |---|---|---|---|---|
@@ -232,11 +237,11 @@ lookup in the handler still left 0.12 ms in Express (n=400).
 
 In Python the job above is a partial fix. It leaves the reset response flat, but it runs on the same
 event loop, and the next request pays for it: sent right after a reset for an existing address, a
-request took 1.14 ms (p90 1.37), against 0.78 ms (p90 0.98) after an unknown one (n=1,000), a third
-of the naive gap. An attacker chooses when to send, so pairing each reset with an immediate follow-up
-reads it. Node showed no such gap here (0.56 against 0.55 ms). A separate worker
-([Phase 6 — Task queues in practice](../../06-async-and-distributed/task-queue-libraries.md)) takes
-the work out of the process; not measured.
+request took 1.14 ms (p90 1.37), against 0.78 ms (p90 0.98) after an unknown one (n=999 and 1,000), a
+third of the naive gap. An attacker chooses when to send, so pairing each reset with an immediate
+follow-up reads it. Node showed no such gap here (0.56 against 0.55 ms). A separate worker ([Phase 6 —
+Task queues in practice](../../06-async-and-distributed/task-queue-libraries.md)) takes the work out
+of the process; not measured.
 
 ### Find the bug
 
@@ -318,8 +323,8 @@ compromise; a signed-in change ends the others or offers to.
 - **Is every session server-side state?** Then a reset ends them by the next request. If access tokens
   are JWTs checked without a lookup, they live until `exp`: keep them short or add a per-request check.
 - **Does the account have a second factor?** Then the emailed link replaces only the password, and the
-  next login still asks for the factor. If not, whoever reads the mailbox owns the account; notify on
-  every reset.
+  next login still asks for the factor. If not, whoever reads the mailbox owns the account: keep the
+  link's lifetime short and urge the user to add a second factor.
 - **Is the app served under several host names?** Then links come from a configured list. If under
   one, hard-code it.
 
@@ -329,6 +334,9 @@ compromise; a signed-in change ends the others or offers to.
 - **A reset that leaves sessions alive.** An attacker already signed in stays signed in.
 - **Enumeration through another door.** A different status code, an API error, or a sign-up form
   gives away what the login hides (OWASP).
+- **A dummy hash cheaper than a real one.** `DUMMY_HASH` must cost what the slowest format on file
+  costs: if legacy hashes awaiting migration ([Password storage](password-storage.md)) verify more
+  slowly than the dummy, a slow failure says the account exists.
 - **Jobs lost with the process.** An in-process task dies on restart, and the email never comes; a
   durable queue retries, at the cost of running one.
 

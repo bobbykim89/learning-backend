@@ -59,7 +59,8 @@ four responses, using the cheat sheet's terms:
 
 - **mitigate**: reduce the likelihood;
 - **eliminate**: remove the feature;
-- **transfer**: make another party responsible, which reduces neither likelihood nor impact;
+- **transfer**: make another party responsible, which moves who bears the cost; it reduces neither the
+  likelihood nor the harm to users;
 - **accept**: record the reason and the assumption it rests on.
 
 **Thinking like an attacker: abuse cases.** Next to each use case, write what a hostile user would do
@@ -107,9 +108,9 @@ thumbnails.
   worker reading an upload. F9, the worker writing thumbnails.
 - **Assets.** Embargoed drafts; author and admin accounts; the admin role; the integrity of published
   articles; availability of public pages.
-- **Elements.** External entities, which are also the actors: Reader, Author, Admin, Identity provider.
-  Processes: API, Image worker. Data stores: PostgreSQL (articles, users, roles) and the object store
-  (images).
+- **Elements.** External entities, which are also the actors: Reader, Author, Admin, Browser (the
+  author's, returning from sign-in), Identity provider. Processes: API, Image worker. Data stores:
+  PostgreSQL (articles, users, roles) and the object store (images).
 - **Boundaries.** TB1 is the internet. TB2 separates author from admin rights inside the API. TB3 is
   the service network. TB4 is the third-party identity provider. TB5 surrounds the worker, which parses
   bytes an author chose.
@@ -123,7 +124,7 @@ H = 3, M = 2, L = 1 and multiplied, the rows below are in rank order.
 | 2 | F2, API | T | Author sends `"role": "admin"` in a profile update | M | H | Mitigate: explicit field allowlist ([Mass assignment](../application-vulnerabilities/mass-assignment.md)) |
 | 3 | F2, F7 | E | Uploaded SVG with script, served from the site's origin | M | H | Mitigate: content type and separate origin ([Uploads](../application-vulnerabilities/path-traversal-and-uploads.md), [XSS](../application-vulnerabilities/xss-backend-perspective.md)) |
 | 4 | F8, F9, worker | E, T, D | Crafted image exploits the image library and the worker then overwrites other images; or a decompression bomb exhausts memory | M | H | Mitigate: worker in its own container, memory-limited, writing to one prefix only ([Container hardening](../data-protection-and-operations/container-hardening.md)) |
-| 5 | F4, F5 | S | Account linked by email: a provider account claiming a victim's email signs in as the victim | M | H | Mitigate: link on issuer and subject, not email ([Identity providers](../authentication/identity-providers.md)) |
+| 5 | F4, F5 | S | Account linked by email: a provider account claiming a victim's email signs in as the victim | M | H | Mitigate: link on issuer and subject, not email, or on a provider-verified email where your own account is already recoverable through that mailbox ([Identity providers](../authentication/identity-providers.md)) |
 | 6 | F3, Admin | S | Admin password phished | M | H | Mitigate: phishing-resistant second factor for admins ([MFA](../authentication/mfa-and-passkeys.md)) |
 | 7 | F1, API | D | Request floods on public pages | H | M | Mitigate: cache public pages, limit per client ([Rate limiting](../data-protection-and-operations/rate-limiting-as-security.md)) |
 | 8 | F4 | S | Login CSRF: attacker's authorization code replayed in the victim's browser | M | M | Mitigate: `state` and PKCE ([OAuth and OIDC](../authentication/oauth-and-oidc.md)) |
