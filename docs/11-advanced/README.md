@@ -44,4 +44,4 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `buy-vs-build.md` covers evaluating vendors in general; what to delegate for identity and what stays yours is [Phase 3 — Identity providers](../03-security/authentication/identity-providers.md).
 
-> `buy-vs-build.md` covers deciding whether to adopt a dependency; the integrity and vulnerabilities of dependencies is [Phase 3 — Supply chain](../03-security/data-protection-and-operations/supply-chain-security.md).
+> `buy-vs-build.md` covers deciding whether to adopt a dependency; the integrity and vulnerabilities of dependencies are [Phase 3 — Supply chain](../03-security/data-protection-and-operations/supply-chain-security.md).

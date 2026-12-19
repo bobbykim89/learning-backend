@@ -46,7 +46,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 
 > `audit-logging.md` covers designing the record itself; the definitions, and where each of authentication, authorization and accounting happens in a request, are [Authentication vs authorization vs accounting](../foundations/authn-authz-accounting.md).
 
-> `rate-limiting-as-security.md` also covers throttling guessing and credential stuffing; enumeration resistance in sign-up, login and reset is [Account lifecycle security](../authentication/account-lifecycle-security.md).
+> `rate-limiting-as-security.md` covers throttling guessing and credential stuffing; enumeration resistance in sign-up, login and reset is [Account lifecycle security](../authentication/account-lifecycle-security.md).
 
 > `security-headers.md` covers the header set as a whole, including CSP and HSTS; content types, the sanitization boundary and `nosniff` are [XSS from the backend's perspective](../application-vulnerabilities/xss-backend-perspective.md).
 

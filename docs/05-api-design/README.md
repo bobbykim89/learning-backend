@@ -57,4 +57,4 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `receiving-webhooks.md` covers verifying a webhook end to end; constant-time comparison is [Phase 3 — Timing attacks and constant-time comparison](../03-security/application-vulnerabilities/timing-attacks.md).
 
-> `file-uploads-and-downloads.md` also covers the upload and download API; attacks through file names, archives and content are [Phase 3 — Path traversal, ZIP slip, unrestricted file upload](../03-security/application-vulnerabilities/path-traversal-and-uploads.md).
+> `file-uploads-and-downloads.md` covers the upload and download API; attacks through file names, archives and content are [Phase 3 — Path traversal, ZIP slip, unrestricted file upload](../03-security/application-vulnerabilities/path-traversal-and-uploads.md).

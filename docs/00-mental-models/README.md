@@ -57,7 +57,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `identifier-strategies.md` covers the enumeration risk of each ID scheme; why an unguessable ID is no substitute for an ownership check is [Phase 3 — IDOR / broken object-level authorization](../03-security/authorization/broken-object-level-authorization.md).
 
-> `serialization-formats.md` also covers formats and their compatibility; formats whose loading runs code or changes prototypes are [Phase 3 — Insecure deserialization](../03-security/application-vulnerabilities/insecure-deserialization.md).
+> `serialization-formats.md` covers formats and their compatibility; formats whose loading runs code or changes prototypes are [Phase 3 — Insecure deserialization](../03-security/application-vulnerabilities/insecure-deserialization.md).
 
 > `tls-fundamentals.md` covers how TLS works; which layers to encrypt and who holds the keys is [Phase 3 — Encryption at rest vs in transit vs application-level](../03-security/data-protection-and-operations/encryption-and-key-management.md).
 
