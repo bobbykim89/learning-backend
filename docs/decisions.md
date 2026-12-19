@@ -44,6 +44,21 @@ Start here when you are facing a decision rather than studying a topic. Each ent
 - **Adjacency list, materialized path, nested sets, or closure table for this tree?** — [Hierarchies and recursive queries](02-data/modeling-patterns/hierarchies-and-recursive-queries.md), [Key-value, wide-column, time-series, graph databases](02-data/beyond-relational/datastore-families.md)
 - **Which fields get their own columns, and which go in a JSONB document?** — [JSONB vs normalized columns](02-data/modeling-patterns/jsonb-vs-normalized-columns.md), [Data types that matter](02-data/relational-fundamentals/data-types.md), [Other index types](02-data/performance/index-types.md), [Query planner statistics](02-data/performance/query-planner-statistics.md)
 
+## Security and identity
+
+- **Which threats are worth designing against, and where are the trust boundaries?** — [Threat modeling](03-security/foundations/threat-modeling.md), [Security principles](03-security/foundations/security-principles.md)
+- **Fail open or fail closed when a security dependency is down?** — [Security principles](03-security/foundations/security-principles.md), [Degraded modes and fallbacks](07-reliability-and-operations/degraded-modes.md)
+- **401, 403 or 404 for this request, and what goes in the audit trail?** — [Authentication, authorization, accounting](03-security/foundations/authn-authz-accounting.md), [Broken object-level authorization](03-security/authorization/broken-object-level-authorization.md), [Audit logging](03-security/data-protection-and-operations/audit-logging.md)
+- **Which password hash, and with what cost settings?** — [Password storage](03-security/authentication/password-storage.md)
+- **Session cookies or JWTs for this login?** — [Sessions vs JWTs](03-security/authentication/sessions-vs-jwts.md), [Cookie security](03-security/authentication/cookie-security.md), [Refresh tokens](03-security/authentication/refresh-tokens.md), [Session storage](10-scaling/session-storage.md)
+- **Where does the browser keep the credential: an HttpOnly cookie, or storage JavaScript can read?** — [Cookie security](03-security/authentication/cookie-security.md), [Sessions vs JWTs](03-security/authentication/sessions-vs-jwts.md), [CSRF](03-security/application-vulnerabilities/csrf.md), [XSS from the backend's perspective](03-security/application-vulnerabilities/xss-backend-perspective.md)
+- **Symmetric or asymmetric signing for these tokens?** — [JWT correctly](03-security/authentication/jwt-correctly.md), [Service-to-service auth](03-security/authorization/service-to-service-auth.md)
+- **How long do access and refresh tokens live, and how is a stolen one stopped?** — [Refresh tokens](03-security/authentication/refresh-tokens.md), [JWT correctly](03-security/authentication/jwt-correctly.md), [Sessions vs JWTs](03-security/authentication/sessions-vs-jwts.md)
+- **Which OAuth flow fits this client?** — [OAuth and OIDC](03-security/authentication/oauth-and-oidc.md), [Identity providers](03-security/authentication/identity-providers.md)
+- **Build login in-house, or delegate it to an identity provider?** — [Identity providers](03-security/authentication/identity-providers.md), [OAuth and OIDC](03-security/authentication/oauth-and-oidc.md), [Password storage](03-security/authentication/password-storage.md), [MFA and passkeys](03-security/authentication/mfa-and-passkeys.md), [Buy vs build](11-advanced/buy-vs-build.md)
+- **Which second factors, and how does an account recover without them?** — [MFA and passkeys](03-security/authentication/mfa-and-passkeys.md), [Account lifecycle security](03-security/authentication/account-lifecycle-security.md)
+- **How much account enumeration to resist, at what cost to sign-up and reset?** — [Account lifecycle security](03-security/authentication/account-lifecycle-security.md), [Rate limiting and abuse prevention](03-security/data-protection-and-operations/rate-limiting-as-security.md)
+
 ## Concurrency and runtimes
 
 - **Async or threaded for this service?** — [Process vs thread vs coroutine](00-mental-models/process-thread-coroutine.md), [Python's execution model](00-mental-models/python-execution-model.md), [WSGI vs ASGI](00-mental-models/wsgi-asgi-and-clustering.md)

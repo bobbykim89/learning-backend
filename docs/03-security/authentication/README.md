@@ -27,3 +27,13 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > `oauth-and-oidc.md` covers the protocols and flows; choosing who runs them is [Identity providers](identity-providers.md).
 
 > `mfa-and-passkeys.md` covers second factors, and recovery codes for them; verification, reset and session invalidation are [Account lifecycle security](account-lifecycle-security.md).
+
+## Section build
+
+**Build:** Add login to the content service: password accounts, plus sign-in through a local identity provider (Keycloak in a throwaway container). Include a second factor and a password-reset endpoint. Record measurements and observed behaviour in a note as you go.
+
+**Exercises:** [Password storage](password-storage.md), [Sessions vs JWTs](sessions-vs-jwts.md), [Refresh tokens](refresh-tokens.md), [OAuth and OIDC](oauth-and-oidc.md), [Identity providers](identity-providers.md), [MFA and passkeys](mfa-and-passkeys.md), [Account lifecycle security](account-lifecycle-security.md)
+
+**Done when:** The password hash's parameters were chosen by measuring hash time on the machine that runs the service, and raising them later rehashes an existing user's password at their next login. Revoking a session or a token is followed by the next request being rejected, and the delay between them is measured. A refresh token used twice ends the whole token family, and two tabs refreshing at the same moment do not log the user out. Sign-in through Keycloak uses the authorization code flow with PKCE, and a callback with a wrong `state` or a missing code verifier is rejected. A user can enrol TOTP, sign in with it, and recover with a single-use recovery code that fails on its second use. The password-reset endpoint's responses for an existing and a non-existing email are compared, by body, status and timing over many requests, and the note records the difference before and after hardening.
+
+**Result:** _Not built yet._
