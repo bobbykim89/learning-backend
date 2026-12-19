@@ -221,8 +221,13 @@ export async function serviceToken(callee: string): Promise<string> {
 ```
 
 The snippets fetch a token per call; a real caller keeps it until shortly before it expires (300 s
-here). Billing and ledger validated with PyJWT and jose, each requiring its own name as `aud` and
-skipping the `typ` check ([OAuth and OIDC](../authentication/oauth-and-oidc.md) explains why).
+here). Billing and ledger validated with PyJWT and jose, each requiring its own name as `aud`. Keycloak
+puts header `typ` `JWT` on access and ID tokens alike, so the `typ` check from JWT correctly cannot run
+([OAuth and OIDC](../authentication/oauth-and-oidc.md)), and an ID token whose `aud` is billing would
+pass: with a password grant switched on for the `billing` client, PyJWT's check accepted its ID
+token. Two things stand in for `typ`: callee clients have every flow off, as in these runs, so no ID
+token names them, and the callee accepts only `azp` values on its caller list (`orders`), which
+rejected that ID token.
 
 | Run on Keycloak 26.8.3 | Result |
 |---|---|
@@ -235,8 +240,9 @@ skipping the `typ` check ([OAuth and OIDC](../authentication/oauth-and-oidc.md) 
 | The same exchange with `audience` only, or by `reports-job` | 400 |
 
 The exchanged token names Ana in `sub` and orders only in `azp`; Keycloak's documentation says it
-supports impersonation, and delegation (the `act` claim) only as a preview feature (read 2026-12-19). The `account`
-audience Keycloak added to every token is what JWT-SVID §7.2 warns about.
+supports impersonation, and delegation (the `act` claim) only as a preview feature (read 2026-12-19).
+The `account` audience Keycloak added to the client-credentials and user tokens here is what
+JWT-SVID §7.2 warns about.
 
 ### Find the bug
 
