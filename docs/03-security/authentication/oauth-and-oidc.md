@@ -71,16 +71,22 @@ apps whose codes could be intercepted; RFC 9700 extends it to all clients, and O
 ## Smallest example
 
 A shop signs customers in through its identity provider as a confidential client: code flow with
-PKCE, `state` and `nonce`, then its own session cookie. Authlib's Starlette integration keeps the
-three values in the session:
+PKCE, `state` and `nonce`, then a server-side session of its own, whose opaque ID is the cookie.
+`store` is a shared key-value store with expiry: `put` with a lifetime in seconds, `get`, and
+`take`, which reads and deletes. Authlib's Starlette integration keeps the three values in
+Starlette's session, a signed cookie that carries its contents; after sign-in that cookie holds only
+the session ID, so signing out can end the session on the server.
 
 ```python
 import os
+import secrets
 
 from authlib.integrations.starlette_client import OAuth
 from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
+
+from store import store
 
 ISSUER = "https://id.example.test/realms/shop"
 REDIRECT_URI = "https://shop.example.test/callback"  # registered exactly
@@ -105,13 +111,12 @@ async def callback(request: Request) -> RedirectResponse:
     # Checks state, sends the verifier, validates the ID token and its nonce.
     tokens = await oauth.idp.authorize_access_token(request)
     claims = tokens["userinfo"]
+    sid = secrets.token_urlsafe(32)
+    await store.put(f"session:{sid}", {"iss": claims["iss"], "sub": claims["sub"]}, 8 * 3600)
     request.session.clear()
-    request.session["user"] = {"iss": claims["iss"], "sub": claims["sub"]}
+    request.session["sid"] = sid  # the signed cookie now carries only this opaque ID
     return RedirectResponse("/")
 ```
-
-`store` is a shared key-value store with expiry: `put` with a lifetime in seconds, `get`, and
-`take`, which reads and deletes.
 
 ```typescript
 import { randomBytes } from "node:crypto";
@@ -330,9 +335,7 @@ job; OIDC Core §9's `private_key_jwt` signs with a key instead. The wider choic
 
 Checked in this session:
 
-- RFC 6749 §1.4, §2.1, §4.1.2, §4.4, §10.12; RFC 7636 §4.1, §4.2, App. B; RFC 8628 §3.2, §3.5, §5.4;
-  RFC 9207 abstract; RFC 9700 §2.1–§2.4, §4.1.3, §4.7.1, §4.8; RFC 10017 §5–§7.1;
-  draft-ietf-oauth-v2-1-18 §2.3.1, §7.5.1.1, §7.5.2, §10; OIDC Core 1.0 errata set 2 §2, §3.1.3.7, §9.
+- Every RFC, draft-18 and OIDC Core section cited above and in Sources, read in this session.
 - Snippets type-checked (`mypy --strict`, Authlib untyped; `tsc --strict`) and run against Keycloak.
 
 Not checked:

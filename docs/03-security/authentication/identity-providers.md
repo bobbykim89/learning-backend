@@ -239,8 +239,9 @@ must stay in its own infrastructure.
   end, which argues for your own session rather than the provider's tokens on every request.
 - **A silent import failure.** Keycloak accepted bcrypt hashes and then refused every sign-in; test
   one sign-in per hash format before cutting over.
-- **A new `sub` for an old person.** Re-created accounts (the run above), a new provider, or pairwise
-  subject identifiers (OIDC Core §8, a different `sub` per client) orphan rows unless they are linked.
+- **A new `sub` for an old person.** Re-created accounts (the run above), a new provider, a switch to
+  pairwise subject identifiers, or a new client in another sector (OIDC Core §8) orphan rows unless
+  they are linked.
 - **Configuration as security.** Redirect URIs, PKCE, sign-up, email verification and brute-force
   settings live in the provider; review them like code ([OAuth 2.1 and OIDC](oauth-and-oidc.md)).
 - **Signing keys rotate.** Verifiers must refetch the provider's keys ([JWT correctly](jwt-correctly.md)).
