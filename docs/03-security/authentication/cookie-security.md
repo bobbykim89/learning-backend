@@ -43,7 +43,7 @@ the 400-day limit are only in the draft. Section numbers below are the draft's. 
   experience (§5.6.7.2). *Same-site* compares scheme and registrable domain, so `www.shop.example` and
   `blog.shop.example` are the same site.
 - **Prefixes** (§4.1.3): a name starting `__Secure-` must be set with `Secure`; one starting `__Host-`
-  must have `Secure`, `Path=/` and no `Domain`, which pins it to one host. *Observed:* Chromium dropped
+  must have `Secure`, `Path=/` and no `Domain`. *Observed:* Chromium dropped
   `__Host-` cookies set without `Path`, with `Domain`, or without `Secure`, and `__Secure-` without
   `Secure`.
 
@@ -77,7 +77,7 @@ Before RFC 6265 there were the "Netscape cookie specification", RFC 2109 and RFC
 RFC 6265 says, described "how the Cookie and Set-Cookie headers are actually used". RFC 6265
 documented actual use, "many historical infelicities" included. The attributes in this topic were
 added one at a time in reaction to attacks: `Secure` against network sniffing, `HttpOnly` against
-script theft, `SameSite` against cross-site request forgery, prefixes against cookie injection.
+script theft, `SameSite` against cross-site request forgery, and then the prefixes.
 
 ## Smallest example
 
@@ -167,62 +167,47 @@ and `/me` gave 401 again.
 
 ### Find the bug
 
-The shop has moved from `shop.example` to `www.shop.example`. The old host still serves the landing
-page, which shows "My account" to signed-in visitors, so the session cookie is shared between the two.
+The session cookie used to be called `sid`, host-only on `www.shop.example`. A release renamed it to
+`__Host-sid`, set as in the example above. Sessions last eight hours, so rather than sign everyone
+out, the app keeps accepting the old name until they expire. Other teams run their own sites under
+`shop.example`. Every route gets the session ID from this function:
 
 ```typescript
-import type { CookieOptions, Response } from "express";
+import type { Request } from "express";
 
-const sessionCookie: CookieOptions = {
-  domain: "shop.example",
-  path: "/",
-  maxAge: 8 * 3600_000,
-  httpOnly: true,
-  secure: true,
-  sameSite: "lax",
-};
-
-export function setSessionCookie(res: Response, sid: string): void {
-  res.cookie("sid", sid, sessionCookie);
-}
-
-export function clearSessionCookie(res: Response): void {
-  res.clearCookie("sid", sessionCookie);
+export function sessionId(req: Request): string | undefined {
+  const current: unknown = req.cookies["__Host-sid"];
+  if (typeof current === "string") return current;
+  const legacy: unknown = req.cookies["sid"];
+  return typeof legacy === "string" ? legacy : undefined;
 }
 ```
 
 <details><summary>Answer</summary>
 
-`domain: "shop.example"` sends the session cookie to every host under `shop.example`, not only the
-two that need it: `blog.shop.example` on a hosted CMS, a vendor's `status.shop.example`, a forgotten
-`staging.shop.example`. Whoever runs any of them receives live session IDs in ordinary requests. None
-of the other attributes help: `HttpOnly` limits page script, not the receiving server, and the
-siblings are the same site, so `SameSite` does not apply.
+The fallback trusts a cookie that other hosts can set. `sid` has no prefix, so any host under
+`shop.example` may set `sid=…; Domain=shop.example`, and the browser sends it to `www` like its own;
+the server "will be unable to distinguish" the two (RFC 6265bis §8.6). An attacker signs in to their
+own account and plants that session ID from a sibling site in a signed-out visitor's browser. The
+visitor is now using the attacker's account, and a card or address they save lands where the attacker
+can read it. A network attacker can do the same by answering a plain-HTTP request (§8.6): a cookie
+without `Secure` may be set from an `http://` response, and a `__Host-` one may not (§5.7).
+Signed-in visitors are covered only while `__Host-sid` is present and read first.
 
-Reproduced with `shop.localhost` standing in for `shop.example`. The victim signed in at
-`www.shop.localhost` in headless Chromium 161.0.8219.4, then opened a page on
-`blog.shop.localhost`. That server received `sid=…`, and replaying it to `www`'s `/me` returned
-`200 {"user":"ana"}`. With the fix the blog received no cookie, and the replay got 401.
+Reproduced in headless Chromium 161.0.8219.4, with `shop.localhost` standing in for `shop.example`
+and both servers on 127.0.0.1. `mallory` signed in from a script and kept her session ID. The
+signed-out victim opened a page on `blog.shop.localhost` that set `sid=<mallory's ID>;
+Domain=shop.localhost; Path=/`. Then, on `www.shop.localhost`, `/me` answered
+`200 {"user":"mallory"}`, and a card the victim saved appeared in `mallory`'s `GET /account/cards`.
+With the fix, `/me` and the card request got 401.
 
-Fix: a host-only cookie with the `__Host-` prefix, so the browser refuses any `Domain` on it. Read
-`__Host-sid` where the session is looked up. The landing page asks `www` whether the visitor is signed
-in, or links there.
+Fix: read only `__Host-sid`, and let holders of an old cookie sign in again. Copying `sid` into a new
+`__Host-sid` on first sight does not help: the server still cannot tell who set `sid`.
 
 ```typescript
-const sessionCookie: CookieOptions = {
-  path: "/",
-  maxAge: 8 * 3600_000,
-  httpOnly: true,
-  secure: true,
-  sameSite: "lax",
-};
-
-export function setSessionCookie(res: Response, sid: string): void {
-  res.cookie("__Host-sid", sid, sessionCookie);
-}
-
-export function clearSessionCookie(res: Response): void {
-  res.clearCookie("__Host-sid", sessionCookie);
+export function sessionId(req: Request): string | undefined {
+  const current: unknown = req.cookies["__Host-sid"];
+  return typeof current === "string" ? current : undefined;
 }
 ```
 

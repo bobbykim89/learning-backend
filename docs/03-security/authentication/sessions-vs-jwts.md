@@ -15,34 +15,38 @@ Phase 3 these words have one meaning each:
 - A **session** is the authenticated state a login starts and that logout or expiry ends. NIST SP
   800-63B-4 §5.1: its continuity "SHALL be based on the possession of a session secret that is issued
   by the session host at the time of authentication".
-- A **server-side session** keeps that state on the server, keyed by a random **session ID**. The
-  client holds only the ID, which means nothing without the server's store.
-- A **token** here is a self-contained credential: the state travels inside it, signed by the issuer.
-  The usual format is a JWT (RFC 7519), whose claims (`sub`, `exp`, roles) anyone holding the key can
-  verify without a lookup. Verifying one correctly is [JWT correctly](jwt-correctly.md).
+- A **token** is a credential string presented with requests. RFC 6750 §1.2's *bearer token* is one
+  that "any party in possession of the token" can use. Tokens come in two kinds:
+  - an **opaque token** is random and means nothing without the server's store, so the server checks
+    it by lookup. A **session ID** is the opaque token of a **server-side session**, whose state the
+    server keeps.
+  - a **self-contained token** carries the state inside it, signed by the issuer. The usual format is
+    a JWT (RFC 7519), whose claims (`sub`, `exp`, roles) anyone with the key can verify without a
+    lookup. Verifying one correctly is [JWT correctly](jwt-correctly.md).
 
-The choice is where the session's state lives, and that decides how a session ends.
+The choice is between a session ID and a self-contained token: where the session's state lives. That
+decides how a session ends.
 
 **What "stateless" saves.** No store read on each request, and no store for every instance to share
 ([Phase 10 — Session storage](../../10-scaling/session-storage.md)). Any service holding the key, or
-the public key, verifies the token by itself.
+the public key, verifies a JWT by itself.
 
-**What it then costs.** A signed token stays valid until its `exp`, whatever happens on the server.
-Logout deletes the client's copy; any other copy keeps working. Ending a token early takes one of:
+**What it then costs.** A JWT stays valid until its `exp`, whatever happens on the server. Logout
+deletes the client's copy; any other copy keeps working. Ending a JWT early takes one of:
 
-- **A short lifetime**, so the damage window is the token's lifetime; a refresh token restores the
+- **A short lifetime**, so the damage window is the JWT's lifetime; a refresh token restores the
   login ([Refresh tokens](refresh-tokens.md)).
-- **A denylist** of revoked token IDs (`jti`), kept until each token's `exp` and checked on every
+- **A denylist** of revoked JWT IDs (`jti`), kept until each JWT's `exp` and checked on every
   request: a store read per request again, though from a smaller store.
-- **A per-user cut-off**, "tokens issued before T are void", for "sign out everywhere": again a lookup
+- **A per-user cut-off**, "JWTs issued before T are void", for "sign out everywhere": again a lookup
   per request, keyed by user.
-- **Rotating the signing key**, which ends every token at once
+- **Rotating the signing key**, which ends every JWT at once
   ([Phase 1 — Architecture decision records](../../01-architecture/architecture-decision-records.md)
   has an example).
 
 **Size and readability.** In the runs below, a session ID was 43 characters. The smallest JWT was
 169 to 185 characters, and 280 to 296 with an email, two roles and a tenant. Every request carries
-this. A JWT's payload is base64url, not encrypted: anyone who holds the token can read the claims.
+this. A JWT's payload is base64url, not encrypted: anyone who holds the JWT can read the claims.
 RFC 7519 §12: "Omitting privacy-sensitive information from a JWT is the simplest way of minimizing
 privacy issues".
 
@@ -52,8 +56,8 @@ privacy issues".
 |---|---|
 | Browser, one site | Server-side session in a cookie ([Cookie security](cookie-security.md)) |
 | Browser, several first-party sites on different domains | A central login that gives each site its own session ([OAuth 2.1 and OIDC](oauth-and-oidc.md)) |
-| Native or mobile app | A credential in the `Authorization` header: a short-lived JWT plus refresh token, or a session ID checked by lookup |
-| Third-party API clients | OAuth access tokens, which may be JWTs or opaque values checked by lookup |
+| Native or mobile app | A token in the `Authorization` header: a short-lived JWT plus refresh token, or an opaque token checked by lookup |
+| Third-party API clients | OAuth access tokens, self-contained (JWT) or opaque |
 | One service calling another | [Service-to-service auth](../authorization/service-to-service-auth.md) |
 
 In a browser the credential belongs in an `HttpOnly` cookie, whichever kind it is. NIST §5.1: session
@@ -71,10 +75,10 @@ having many verifiers.
 
 ## Smallest example
 
-A server-side session and a signed token, both in memory. Session IDs are 256 random
-bits; OWASP asks for at least 64 bits of entropy, and NIST §5.1 for secrets "at least 64 bits in
-length". Tokens are HS256 with
-a 32-byte random key, verified against an allowed algorithm list (RFC 8725 §3.1, §3.5).
+A server-side session and a JWT, both in memory. Session IDs are 256 random bits; OWASP asks for at
+least 64 bits of entropy, and NIST §5.1 for secrets "at least 64 bits in length". JWTs are HS256 with
+a 32-byte random key, verified against an allowed algorithm list (RFC 8725 §3.1, §3.5). Without the
+`revoked` lines, JWT verification reads no shared state.
 
 ```python
 import secrets
@@ -187,21 +191,16 @@ export async function revokeToken(token: string): Promise<void> {
 }
 ```
 
-Without the `revoked` lines, token verification reads no shared state. With them, every request reads
-the denylist, which in production is a shared store like the session store.
-
 Run with PyJWT 2.15.1 on Python 3.14.8 and jose 6.3.1 on Node 24.24.0, with the same results:
 
-| Step | Session | Token |
+| Step | Session ID | JWT |
 |---|---|---|
 | Right after login | `ana` | `ana` |
-| Logout (`end_session`; the client discards its token), then a copy is replayed | rejected | **`ana`**, until `exp` |
+| Logout (`end_session`; the client discards its JWT), then a copy is replayed | rejected | **`ana`**, until `exp` |
 | After `revoke_token` (denylist) | — | rejected |
 | Clock moved past `exp`, or signed with another key | — | rejected |
 
-Decoding the 280-character token's middle segment, with no key, gave
-`{"email":"ana@example.test","roles":["editor","billing-admin"],"tenant":"acme-corp","sub":"ana",…}`.
-The Python token was 16 characters longer because PyJWT's header also carries `"typ":"JWT"`.
+The Python JWTs were 16 characters longer: PyJWT's header also carries `"typ":"JWT"`.
 
 ### Find the bug
 
@@ -273,54 +272,54 @@ authenticated request, from a store all instances share, whose outage takes down
 **The case for JWTs.** Verification needs only a key, so any number of services, regions or edge
 nodes authenticate a request without calling anything, and no store outage signs users out. With
 asymmetric keys, parties that share no secret can verify, and claims carry the context a service
-needs. The cost: no ending a token before `exp` without a lookup; stale claims (a removed role stays
+needs. The cost: no ending a JWT before `exp` without a lookup; stale claims (a removed role stays
 until expiry); several hundred bytes per request; readable claims; and keys to rotate and distribute.
 
 **Recommendation.** For a browser application on one site, a server-side session in a cookie. Use
 JWTs where many independent verifiers make the store read expensive or impossible, keep their
-lifetime short, and write down how long a revoked user's token keeps working. A common split is a
+lifetime short, and write down how long a revoked user's JWT keeps working. A common split is a
 cookie session at the edge of the system and short-lived JWTs between its services.
 
 ### What would change the answer
 
 - **Must logout, a password change or a disabled account take effect on the next request?** Then a
-  server-side session, or a JWT with a denylist read on every request. If a lag of the token's
+  server-side session, or a JWT with a denylist read on every request. If a lag of the JWT's
   lifetime is acceptable, short-lived JWTs alone.
 - **Is the client a browser using one site?** Then a session ID in a cookie; a JWT would save one
   lookup and add size and the revocation problem. If the clients are native apps or other companies'
-  servers, a credential in the `Authorization` header fits better than a cookie.
+  servers, a token in the `Authorization` header fits better than a cookie.
 - **Do several independent services authenticate the same caller?** Then signed JWTs, verified with a
   published public key, spare each service a call. If one application serves every request, the
   session lookup is one read in a process that already has a database connection.
 - **Can permissions change mid-session and need to apply at once?** Then sessions, or a per-request
-  lookup of roles. If roles change rarely and minutes of lag are acceptable, claims in a token work.
+  lookup of roles. If roles change rarely and minutes of lag are acceptable, claims in a JWT work.
 - **Would the claims you need expose personal or business data to the client?** Then keep them
-  server-side, in a session. If the token carries only an opaque subject ID, readability costs little.
+  server-side, in a session. If the JWT carries only an opaque subject ID, readability costs little.
 
 ## Failure modes & operational cost
 
-- **Logout that only forgets the token.** A copy taken earlier keeps working until `exp`, as the run
+- **Logout that only forgets the JWT.** A copy taken earlier keeps working until `exp`, as the run
   showed.
 - **A denylist in each instance's memory.** With several instances, a revocation reaches only the one
   that handled it. The denylist, like a session store, must be shared.
 - **A denylist lookup that fails open.** An error read as "not revoked" turns revocation off silently;
   fail closed ([Defense in depth, least privilege, fail-closed](../foundations/security-principles.md)).
-- **Session ID or token in `localStorage`.** One XSS reads it and sends it elsewhere, where it works
+- **Session ID or JWT in `localStorage`.** One XSS reads it and sends it elsewhere, where it works
   from any machine until it ends.
 
 ## Open questions / to verify
 
 Checked in this session:
 
-- NIST SP 800-63B-4 (pages.nist.gov edition dated 2025-08-26) §5.1. RFC 7519 §12 and date. RFC 8725
-  §3.1, §3.5. RFC 6265bis-22 §8.4. OWASP Session Management Cheat Sheet (GitHub source, last commit
-  2026-12-09), read 2026-12-18: entropy, `localStorage` and session ID renewal passages.
+- NIST SP 800-63B-4 (pages.nist.gov edition dated 2025-08-26) §5.1. RFC 6750 §1.2. RFC 7519 §12 and
+  date. RFC 8725 §3.1, §3.5. RFC 6265bis-22 §8.4. OWASP Session Management Cheat Sheet (GitHub
+  source, last commit 2026-12-09), read 2026-12-18: entropy, `localStorage` and session ID renewal.
 - Snippets type-checked (`mypy --strict`, `tsc --strict`) and run with the versions above; Find the
   bug reproduced on Express 5.3.0, and the fix shown to stop it.
 
 Not checked:
 
-- Header size limits at proxies and servers, where large tokens fail; they vary and were not tested.
+- Header size limits at proxies and servers, where large JWTs fail; they vary and were not tested.
 - NIST §5.1 mentions device-bound session credentials (DBSC), "emerging", which prove possession of a
   session secret instead of presenting it. Not read or tried.
 - The history in "Why it exists" is from memory, apart from RFC 7519's date.
@@ -328,6 +327,7 @@ Not checked:
 ## Sources
 
 - [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html), §5.1
+- [RFC 6750 — OAuth 2.0 Bearer Token Usage](https://www.rfc-editor.org/rfc/rfc6750), §1.2
 - [RFC 7519 — JSON Web Token (JWT)](https://www.rfc-editor.org/rfc/rfc7519), §12
 - [RFC 8725 — JSON Web Token Best Current Practices](https://www.rfc-editor.org/rfc/rfc8725), §3.1, §3.5
 - [draft-ietf-httpbis-rfc6265bis-22 — Cookies: HTTP State Management Mechanism](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22), §8.4
