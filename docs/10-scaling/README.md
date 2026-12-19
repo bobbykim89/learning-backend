@@ -36,3 +36,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `tenant-isolation-and-fairness.md` covers noisy neighbours and fair resource sharing; `multi-tenancy.md`
 > covers where tenant data lives and row-level security. See [Phase 2 —
 > Multi-tenancy](../02-data/modeling-patterns/multi-tenancy.md).
+
+> `session-storage.md` covers storing session state across instances, and sticky sessions; the security tradeoff (revocation, theft, where authentication state lives) is [Phase 3 — Session cookies vs JWTs](../03-security/authentication/sessions-vs-jwts.md).
+
+> `multi-region.md` covers the architecture that serves data residency; data residency as a legal requirement is [Phase 3 — Compliance orientation](../03-security/data-protection-and-operations/compliance-basics.md).

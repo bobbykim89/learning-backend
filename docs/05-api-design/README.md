@@ -48,3 +48,13 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `file-uploads-and-downloads.md` covers the upload and download API (presigned URLs, multipart);
 > `object-storage.md` covers S3 semantics, consistency, lifecycle and storage classes. See [Phase 2 — Object
 > storage](../02-data/beyond-relational/object-storage.md).
+
+> `api-gateways.md` covers what a gateway can offload (authentication, coarse checks); where authorization must be enforced is [Phase 3 — Enforcement points](../03-security/authorization/enforcement-points.md).
+
+> `graphql-in-production.md` covers GraphQL depth and complexity limits; unrestricted resource consumption as a vulnerability class is [Phase 3 — OWASP API Security Top 10](../03-security/application-vulnerabilities/owasp-api-top-10.md).
+
+> `sending-webhooks.md` covers webhook delivery (signing, retries, ordering); making any server-side fetch of a user-supplied URL safe is [Phase 3 — SSRF](../03-security/application-vulnerabilities/ssrf.md).
+
+> `receiving-webhooks.md` covers verifying a webhook end to end; constant-time comparison is [Phase 3 — Timing attacks and constant-time comparison](../03-security/application-vulnerabilities/timing-attacks.md).
+
+> `file-uploads-and-downloads.md` covers the upload and download API; attacks through file names, archives and content are [Phase 3 — Path traversal, ZIP slip, unrestricted file upload](../03-security/application-vulnerabilities/path-traversal-and-uploads.md).
