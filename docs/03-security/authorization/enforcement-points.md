@@ -9,9 +9,8 @@ updated: 2026-12-19
 ## What it is
 
 The places in a request's path where an authorization decision can be enforced, and what each can
-see. The decision itself (roles, attributes, relationships) is
-[Authorization models](authorization-models.md); the order of the steps in a request is
-[Authentication vs authorization vs accounting](../foundations/authn-authz-accounting.md).
+see. The decision itself is [Authorization models](authorization-models.md); the order of the steps
+in a request is [Authentication vs authorization vs accounting](../foundations/authn-authz-accounting.md).
 
 | Layer | Sees | Cannot see | Fit for |
 |---|---|---|---|
@@ -21,32 +20,28 @@ see. The decision itself (roles, attributes, relationships) is
 | Database: scoped query | rows, the predicate the query states | anything the query forgot | the list and write paths |
 | Database: row-level security | rows, the command, session settings | the action ("edit" and "publish" are both `UPDATE`) | a second layer when a query forgets |
 
-**Middleware** sees a route, not an object: loading the object there means loading it twice, or
-passing it through request state ([Phase 1 — Middleware/interceptor
-pipelines](../../01-architecture/middleware-pipelines.md)). **The service layer** loads the object
-and knows the action, so object-level checks belong there by default, as calls to one decision
-function that every entry point shares. **The database** enforces through *scoped queries*, whose
-`WHERE` states the rule, and *row-level security* (RLS), a policy on the table that holds when a
-query forgets its filter. Enabling and forcing RLS, who bypasses it, and `set_config` are [Phase 2 —
-Multi-tenancy](../../02-data/modeling-patterns/multi-tenancy.md); this topic adds a per-user predicate.
+**Middleware** sees a route, not an object ([Phase 1 — Middleware/interceptor
+pipelines](../../01-architecture/middleware-pipelines.md)). **The service layer** loads the object and
+knows the action: object-level checks belong there by default, as calls to one decision function that
+every entry point shares. **The database** enforces through *scoped queries*, whose `WHERE` states the
+rule, and *row-level security* (RLS), a table policy that holds when a query forgets its filter;
+enabling, forcing and bypassing RLS, and `set_config`, are [Phase 2 —
+Multi-tenancy](../../02-data/modeling-patterns/multi-tenancy.md). This topic adds a per-user predicate.
 
-**Side doors** reach the data without the route that carries the check: GraphQL resolvers reached
-through a nested field ([Phase 5 — GraphQL](../../05-api-design/graphql-basics.md)), background jobs,
-admin scripts, reporting connections. Each calls the same service function with a principal (a
-service principal for a job), or connects as a role that RLS applies to.
+**Side doors** reach the data without the route that carries the check: GraphQL resolvers ([Phase 5 —
+GraphQL](../../05-api-design/graphql-basics.md)), jobs, admin scripts, reporting connections. Each must
+call the service function with a principal, or connect as a role RLS applies to; else it skips every check.
 
 ## Why it exists (what came before)
 
-Pages once checked access one by one, and missed some. Frameworks moved checks into middleware, which
-sees every request but no object; APIs that expose object IDs moved object checks back into services;
-databases added row policies so that a shared schema need not trust every query (from memory).
+Pages once checked access one by one, and missed some. Middleware then saw every request but no object;
+APIs exposing object IDs moved object checks into services; databases added row policies (from memory).
 
 ## Smallest example
 
-The article rules ([Authorization models](authorization-models.md)) enforced at three layers. The
-schema on PostgreSQL 18.7, created by Phase 2's `owner` role, with `app` as the service's role
-(database login roles, not roles in the article rules' sense). PostgreSQL calls each row rule a
-*policy*; each is one piece of the policy that Authorization models defines.
+The article rules ([Authorization models](authorization-models.md)) at three layers, on PostgreSQL
+18.7. Phase 2's `owner` role creates the schema; `app` is the service's login role. PostgreSQL calls
+each row rule a *policy*: one piece of the policy that Authorization models defines.
 
 ```sql
 CREATE TABLE articles (
@@ -74,11 +69,10 @@ GRANT SELECT, INSERT, UPDATE (title, status) ON articles TO app;
 GRANT SELECT ON coauthors TO app;
 ```
 
-Permissive policies combine with `OR`; a `RESTRICTIVE` one is `AND`ed with them, so no policy can
-reach another tenant. The policy cannot tell editing from publishing, and lets an author update a
-published article of theirs: that is the service's rule. The column grant keeps `author_id` and
-`tenant_id` out of reach of every `UPDATE`. Python, where `abac_can` is the attribute-based function
-from Authorization models:
+Permissive policies combine with `OR`; a `RESTRICTIVE` one is `AND`ed with them, so no policy reaches
+another tenant. The policies cannot tell editing from publishing, and let an author update their own
+published article: those rules are the service's. The column grant keeps `author_id` and `tenant_id`
+out of every `UPDATE`. Python, with `abac_can`, the attribute-based check from Authorization models:
 
 ```python
 import re
@@ -87,7 +81,7 @@ from contextlib import contextmanager
 from typing import Annotated, Callable
 
 import psycopg
-from fastapi import Body, Depends, FastAPI, HTTPException, Request
+from fastapi import Body, Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from psycopg_pool import ConnectionPool
 
@@ -134,16 +128,11 @@ def update_title(pool: ConnectionPool, who: Principal, article_id: str, title: s
 
 def build_app(pool: ConnectionPool, current_principal: Callable[..., Principal]) -> FastAPI:
     app = FastAPI()
-    Who = Annotated[Principal, Depends(current_principal)]
     Author = Annotated[Principal, Depends(require_any_role(current_principal, "author", "admin"))]
     Title = Annotated[str, Body(embed=True)]
 
-    @app.exception_handler(NotFound)
-    @app.exception_handler(Forbidden)
-    @app.exception_handler(Conflict)
-    async def denied(request: Request, exc: Exception) -> JSONResponse:
-        status = {NotFound: 404, Forbidden: 403, Conflict: 409}[type(exc)]
-        return JSONResponse({"status": status}, status)
+    for exc, code in ((NotFound, 404), (Forbidden, 403), (Conflict, 409)):
+        app.add_exception_handler(exc, lambda _req, _exc, code=code: JSONResponse({"status": code}, code))
 
     @app.post("/articles", status_code=201)
     def create(title: Title, who: Author) -> dict[str, int]:
@@ -153,7 +142,7 @@ def build_app(pool: ConnectionPool, current_principal: Callable[..., Principal])
         return {"id": rows[0][0]}
 
     @app.patch("/articles/{article_id}", status_code=204)
-    def patch(article_id: str, title: Title, who: Who) -> None:
+    def patch(article_id: str, title: Title, who: Annotated[Principal, Depends(current_principal)]) -> None:
         update_title(pool, who, article_id, title)
 
     return app
@@ -186,10 +175,7 @@ export async function asPrincipal<T>(pool: pg.Pool, who: Principal, work: (db: p
     const result = await work(db);
     await db.query("COMMIT");
     return result;
-  } catch (err) {
-    await db.query("ROLLBACK");
-    throw err;
-  } finally { db.release(); }
+  } catch (err) { await db.query("ROLLBACK"); throw err; } finally { db.release(); }
 }
 
 const ID = /^[1-9][0-9]{0,17}$/;
@@ -244,7 +230,7 @@ export function buildApp(pool: pg.Pool, authenticate: RequestHandler) {
 }
 ```
 
-Both ran as `app` against PostgreSQL 18.7, with the same 22 requests and results:
+Both ran as `app`; the same 22 requests gave the same results in both runtimes:
 
 | Request | Status |
 |---|---|
@@ -254,104 +240,127 @@ Both ran as `app` against PostgreSQL 18.7, with the same 22 requests and results
 | `PATCH` of a draft the caller cannot see, of a tenant-1 article shared with a tenant-2 user, or of `abc`, `0`, `1.0`, `+1`, a 20-digit ID | 404 |
 | title missing, or not a string | 422 |
 
-Each connection returned to the pool with no settings: the next borrower read no rows.
+An editor publishing ana's draft between her check and her write let the edit land without `AND
+status = …`; with it, ana got 409. Revoking cara's share in that gap gave 409 even without it, as the
+`UPDATE` evaluates the RLS policy again (as a superuser, which RLS skips, the write landed). As `app`,
+the database refused `SET author_id` (`permission denied for table articles`) and an insert naming
+another author (`new row violates row-level security policy`). Connections returned to the pool clean.
 
-The `UPDATE` repeats the status the decision read. Run with an editor publishing ana's draft between
-her check and her write, in both runtimes: without `AND status = …` the edit landed on the published
-article; with it, the update matched no row and ana got 409. Revoking cara's share in the same gap
-gave 409 even without it, because the `UPDATE` evaluates the RLS policy again: connected as a
-superuser, which RLS skips, that write landed. The second layer caught a race the first left open.
+**The predicate's cost**, on 1,000,000 articles (one tenant of 500,000; 200,000 co-author rows), as a
+reader in that tenant. AMD Ryzen 7 5800X, PostgreSQL 18.7 in Docker, default settings, three runs each:
 
-As `app`, with no help from the service, the database refused `UPDATE articles SET author_id`
-(`permission denied for table articles`) and an insert naming another author (`new row violates
-row-level security policy`).
-
-**The predicate's cost**, on 1,000,000 articles with one tenant of 500,000 and 200,000 co-author
-rows, as a reader in that tenant. AMD Ryzen 7 5800X (8 cores), PostgreSQL 18.7 in Docker with
-default settings, `EXPLAIN (ANALYZE)`, three runs each:
-
-| Query | Plan | Time |
+| Query (`EXPLAIN (ANALYZE)`) | Plan | Time |
 |---|---|---|
-| By primary key | index scan, policy as a filter on one row | 0.03–0.06 ms |
-| First 20 by `id DESC` | backward scan of `(tenant_id, id)`; 21 rows filtered out | 0.14–0.17 ms |
-| The same, without that index | backward scan of the primary key; 500,021 rows filtered out | 101–104 ms |
-| `count(*)` | parallel sequential scan, policy on every row | 79–85 ms |
+| By primary key | index scan on `id`; both policies filter the one row | 0.040–0.046 ms |
+| First 20 by `id DESC` | backward scan of `(tenant_id, id)`, the tenant policy as its index condition; 21 rows filtered out | 0.130–0.154 ms |
+| The same, without that index | backward scan of the primary key; 500,021 rows filtered out | 100.1–101.7 ms |
+| `count(*)` | parallel sequential scan of the table, both policies on every row | 81.5–87.0 ms |
 
-In the index scans the tenant policy became the index condition; the permissive part filtered every
-row read, its co-author subquery run once as a hashed subplan. The policy costs little by key or by
-page, and a pass over the tenant for counts and exports.
+In the page and the count the co-author subquery ran as a hashed subplan, once per process. Without
+the index the count kept its plan and took 80.8–81.5 ms: the index keeps pages cheap, not whole-tenant reads.
+
+### Find the bug
+
+Admin and billing pages are separate routers, guarded by one middleware that runs on every request:
+
+```typescript
+import express, { type RequestHandler } from "express";
+import type { Principal } from "./rules.js";
+
+const ADMIN_AREAS = ["/admin", "/billing"];
+
+export const adminAreas: RequestHandler = (req, res, next) => {
+  const who: Principal = res.locals.principal;
+  const inArea = ADMIN_AREAS.some((p) => req.path === p || req.path.startsWith(`${p}/`));
+  if (inArea && !who.roles.has("admin")) return void res.status(403).json({ status: 403 });
+  next();
+};
+
+export function mountAreas(app: express.Express, routers: Record<"admin" | "billing", express.Router>) {
+  app.use(adminAreas);
+  app.use("/admin", routers.admin);
+  app.use("/billing", routers.billing);
+}
+```
+
+<details><summary>Answer</summary>
+
+The guard compares paths exactly; the router does not. Express matches routes regardless of case
+unless `case sensitive routing` is set: "When disabled, “/Foo” and “/foo” are treated the same"
+([Express 5 application settings](https://expressjs.com/en/5x/api/application/)). On Express 5.3.0 a
+reader got 403 for `/admin/members` and `/billing/invoices`, and 200 for `/ADMIN/members`,
+`/Admin/members`, `/ADMIN` and `/BILLING/invoices`. A check that parses the path itself is a second
+router, and can disagree with the first. Attach it to the mount, as the Express docs advise for sub-apps
+("apply that middleware to the full mount path of the sub-app rather than to a narrower path inside
+it"). Then, of 21 paths tried, none gave the reader 200; an admin still got 200 on each routed one:
+
+```typescript
+export function mountAreas(app: express.Express, routers: Record<"admin" | "billing", express.Router>) {
+  app.use("/admin", requireAnyRole("admin"), routers.admin);
+  app.use("/billing", requireAnyRole("admin"), routers.billing);
+}
+```
+
+</details>
 
 ## Tradeoffs & when it's wrong
 
 **The case for the service layer.** It sees the action and the whole rule (publish is not edit),
-distinguishes 404, 403 and 409, is tested without a database, and works the same over every store the
-service reads: the database, a search index, a cache.
+distinguishes 404, 403 and 409, is tested without a database, and covers every store the service
+reads: the database, a search index, a cache.
 
-**The case for the database.** RLS holds for every query run as `app`, including the ones written
-next year, the report someone runs as `app`, and the race above, where the write re-checked the share
-at the moment it ran. A missing `WHERE` returns nothing instead of every tenant. Against it: it sees
-commands, not actions; the principal arrives as settings that any SQL running as `app` can change;
-policies live in migrations, where they are harder to test; and it covers no other store.
+**The case for the database.** RLS holds for every query run as `app`, next year's included, and in
+the race above it re-checked the share as the write ran. A missing `WHERE` returns nothing, not every
+tenant. Against it: it sees commands, not actions; the principal arrives as settings any SQL running
+as `app` can change; policies live in migrations, harder to test; and it covers no other store.
 
-**Middleware and gateways** see every request cheaply and nothing of the object: fit for
-authentication and role checks attached to the router, not for object-level rules.
-
-**Recommendation.** Object-level checks in the service, through one decision function that every
-entry point calls; scoped queries for lists; RLS as a second, independent layer where a missed check
-would expose another tenant's or user's rows; coarse checks on the router; the gateway for
-authentication and coarse checks, at most.
+**Recommendation.** Object-level checks in the service, through one decision function every entry
+point calls; scoped queries for lists; RLS as a second layer where a missed check would expose another
+tenant's or user's rows; authentication and role checks on the gateway and the router's mounts.
 
 ### What would change the answer
 
 - **Does anything besides the service query the database** (reports, scripts, a second service)? Then
-  put RLS on the shared tables, since those paths skip the service. If only the service connects,
-  service checks and scoped queries carry it.
+  RLS on the shared tables, since those paths skip the service; if not, service checks carry it.
 - **Does the rule depend on the action, not the row** (publish against edit, refunds over a limit)?
-  Then the service decides, and RLS backs up only the row part. If access is purely "whose row",
-  RLS can carry most of it.
-- **Is there more than one entry point** (HTTP, GraphQL, jobs, consumers)? Then the check lives in
-  the service function they share. With HTTP routes only, route dependencies can carry coarse checks.
-- **Would one missed check expose another tenant's or user's data?** Then two independent layers. If
+  Then the service decides and RLS backs up the row part; if it is purely "whose row", RLS can carry it.
+- **Is there more than one entry point** (HTTP, GraphQL, jobs, consumers)? Then the check lives in the
+  service function they share; with HTTP routes only, route dependencies can carry coarse checks.
+- **Would one missed check expose another tenant's or user's data?** Then two independent layers; if
   the reach is the caller's own data, one well-tested layer.
-- **Do hot queries read whole tenants** (counts, exports)? Then the per-row policy filter is a cost
-  to measure with `EXPLAIN (ANALYZE)`, and an index leading with the policy's column is required. If
-  queries go by key or by page, the cost is negligible.
+- **Do hot queries read whole tenants** (counts, exports)? They pay a full pass whatever the indexes;
+  an index leading with the policy's column helps only when a tenant is a small share of the table.
+  If they go by key or by page, an index matching the policy and the order, such as `(tenant_id, id)`,
+  keeps them cheap: without it the page took 100 ms instead of 0.15.
 
 ## Failure modes & operational cost
 
-- **Path checks that disagree with the router.** On Express 5.3.0, middleware guarding admin pages by
-  `req.path === "/admin" || req.path.startsWith("/admin/")` answered a reader 403 for `/admin/members`
-  and 200 for `/ADMIN/members`: Express ignores case in routing unless `case sensitive routing` is set. Attaching
-  the check to the mount, `app.use("/admin", requireAnyRole("admin"), adminRouter)`, refused both.
-- **Side doors**: a resolver or a job that loads by ID with no principal.
-- **RLS that does not apply**: owner without `FORCE`, `BYPASSRLS`, a superuser; and settings that
-  outlive a request on a pooled connection. Both are in Phase 2's Multi-tenancy.
-- **A setting nobody set**: the policy matches nothing, and the caller sees an empty account.
+- **Checks that parse the path themselves**, which can disagree with the router, as in Find the bug.
+- **RLS that does not apply**: owner without `FORCE`, `BYPASSRLS`, a superuser; settings that outlive
+  a request on a pooled connection (both in Phase 2's Multi-tenancy). A setting nobody set matches
+  nothing, and the caller sees an empty account.
 - **Locking reads.** As a reader, `SELECT … FOR UPDATE` and `FOR SHARE` returned no rows, not even
-  published ones: under RLS a locking read sees only rows the `UPDATE` policies allow, so a service
-  that locks first answers 404 where 403 was meant.
+  published ones: they see only rows the `UPDATE` policies allow, so locking first turns 403 into 404.
 - **Silent no-ops.** An `UPDATE` of a row the policy hides reports `UPDATE 0`, not an error; a service
   that ignores the row count reports success.
 - **Cost.** Settings on every transaction, policies in every migration, and an `EXPLAIN` habit.
 
 ## Open questions / to verify
 
-Checked in this session, on PostgreSQL 18.7 (`postgres:18.7`, Docker, default settings):
-
-- The SQL block as written, on a fresh database; every behaviour in the results, the race and the
-  failure modes, as `app` logged in with a password. `CREATE POLICY`'s docs: an `UPDATE` policy also
-  applies to `SELECT FOR UPDATE` and `FOR SHARE`.
-- Snippets type-checked (`mypy --strict`, `tsc --strict`) and run: FastAPI 0.168.3, psycopg 3.3.10,
-  psycopg_pool 3.3.4, Python 3.14.8; Express 5.3.0, node-postgres 8.23.1, Node 24.24.0, TypeScript
-  7.1.2. The path-check bypass and its fix against a local Express 5.3.0 server.
+Checked in this session on PostgreSQL 18.7 (`postgres:18.7`, Docker): the SQL block on a fresh
+database; every behaviour in the results, the race and the failure modes, as `app` with a password;
+`CREATE POLICY`'s docs, that an `UPDATE` policy also applies to `SELECT FOR UPDATE` and `FOR SHARE`.
+Snippets type-checked (`mypy --strict`, `tsc --strict`) and run on FastAPI 0.168.3, psycopg 3.3.10,
+psycopg_pool 3.3.4, Python 3.14.8; Express 5.3.0 (also Find the bug and its fix), node-postgres
+8.23.1, Node 24.24.0, TypeScript 7.1.2.
 
 Not checked:
 
-- Which PostgreSQL version introduced RLS and restrictive policies.
-- How a gateway product matches paths; whether a proxy in front normalises case.
-- GraphQL resolvers were not run: no GraphQL library was installed.
-- A share revoked after the `UPDATE` statement began; not run. The row security docs describe a race
-  of this kind for a policy that reads another table under READ COMMITTED, as `own_or_shared` does.
+- Which PostgreSQL version introduced RLS and restrictive policies; GraphQL resolvers (none run).
+- How a gateway product matches paths, and whether a proxy in front rewrites them first.
+- A tenant that is a small share of the table, where an index on `tenant_id` may serve a count.
+- A share revoked after the `UPDATE` began: the row security docs describe such a race for a policy
+  that reads another table under READ COMMITTED, as `own_or_shared` does.
 
 ## Sources
 
