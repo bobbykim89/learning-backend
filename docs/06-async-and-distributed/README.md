@@ -54,3 +54,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `transactional-outbox.md` covers the outbox pattern for publishing reliably from a transaction; `transaction-scope.md` covers
 > keeping network calls out of it and where it begins and commits. See [Phase 2 — Transaction
 > scope](../02-data/transactions-and-concurrency/transaction-scope.md).
+
+> `consistency-models.md` covers the consistency models themselves; `document-stores.md` covers what a document
+> store's read and write settings give a reader in practice. See [Phase 2 — Document stores
+> (MongoDB/DynamoDB)](../02-data/beyond-relational/document-stores.md).

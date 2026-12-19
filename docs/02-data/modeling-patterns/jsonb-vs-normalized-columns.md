@@ -3,7 +3,7 @@ title: "Documents in a relational database: JSONB vs normalized columns"
 phase: 02-data
 section: modeling-patterns
 status: learning
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 ## What it is
@@ -39,7 +39,7 @@ Normalization: [Relational modeling](../relational-fundamentals/relational-model
 ## Why it exists (what came before)
 
 Normalized schemas made every nested read a join or several queries, and ORMs made
-that N+1. Document databases made the nested document the unit of storage instead.
+that N+1. [Document databases](../beyond-relational/document-stores.md) made the nested document the unit of storage instead.
 PostgreSQL added `json` (text, kept as written) and then `jsonb` (parsed into a
 binary form, indexable), so one database can hold both shapes, and teams now
 choose per entity rather than per database. This history is from memory.
