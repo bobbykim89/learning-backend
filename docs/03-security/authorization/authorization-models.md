@@ -163,7 +163,7 @@ def tuples_for(art: Article) -> set[Tuple]:
     return out | {(obj, "published_in", tenant)}
 
 def rebac_can(store: frozenset[Tuple], who: Principal, action: str, art: Article) -> bool:
-    return check(store, f"article:{art.id}", action, f"user:{who.id}")
+    return art.tenant_id == who.tenant_id and check(store, f"article:{art.id}", action, f"user:{who.id}")
 ```
 
 TypeScript, the same three:
@@ -237,14 +237,14 @@ export function tuplesFor(art: Article): Tuple[] {
 }
 
 export function rebacCan(store: readonly Tuple[], who: Principal, action: string, art: Article): boolean {
-  return check(store, `article:${art.id}`, action, `user:${who.id}`);
+  return art.tenantId === who.tenantId && check(store, `article:${art.id}`, action, `user:${who.id}`);
 }
 ```
 
-Both ran over 9 principals, 5 articles and 6 actions: 270 cases, among them an unknown role, an unknown
-action, `constructor` as both, and a share to a user of another tenant. The runtimes agreed on every
-case; ABAC and ReBAC matched the rules on all of them, and RBAC missed two, the co-author's read and
-update. Where each strains:
+Both ran over 10 principals, 5 articles and 6 actions: 300 cases, among them an unknown role, an unknown
+action, `constructor` as both, a share to a user of another tenant, and an admin of tenant 1 whose
+request names tenant 2. The runtimes agreed on every case; ABAC and ReBAC matched the rules on all of
+them, and RBAC missed two, the co-author's read and update. Where each strains:
 
 - **RBAC** has no way to say "shared with cara" short of a role per article, which is role explosion.
   `own-draft` and `published` are conditions on the article hidden in permission names; the table
@@ -252,8 +252,11 @@ update. Where each strains:
 - **ABAC** keeps the co-author list as an attribute, which works while it is a short list loaded with
   the row. Share with a team, and every decision loads the team's members too.
 - **ReBAC** fits sharing and nesting, but tenant isolation is an easily omitted `intersect`: without
-  it, the share of article 5 to a tenant-2 user gave read and update. Status is not a relationship, so
-  `tuples_for` turns it into tuples, and every publish writes the tuple store as well as the row.
+  it, the share of article 5 to a tenant-2 user gave read and update. The request's tenant is not a
+  relationship, so `rebac_can` compares it as the other two do: without that, the tenant-1 admin got
+  read, update and publish on tenant-1 articles from a request naming tenant 2. Status is not a
+  relationship, so `tuples_for` turns it into tuples, and every publish writes the tuple store as well
+  as the row.
 
 ### Find the bug
 
@@ -288,7 +291,8 @@ def principal_for(user_id: str, tenant_id: int,
 ```
 
 In the ReBAC version a role is a tuple on one tenant object, so `tenant:2#admin@user:eve` says nothing
-about tenant 1.
+about tenant 1. The walk never sees which tenant the request names, though; that is why `rebac_can`
+compares it.
 
 </details>
 

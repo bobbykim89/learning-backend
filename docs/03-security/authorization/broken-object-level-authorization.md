@@ -101,7 +101,7 @@ TypeScript:
 import express, { type RequestHandler } from "express";
 import { abacCan, type Article, type Principal } from "./rules.js";
 
-const ID = /^[1-9][0-9]{0,17}$/;
+const ID = /^[1-9][0-9]{0,14}$/;
 class NotFound extends Error {}
 
 export function buildApp(articles: Map<number, Article>, authenticate: RequestHandler) {
@@ -223,7 +223,9 @@ for (const [who, method, path, body, status, ids] of CASES) {
 Both passed all 14 rows, and agreed on the inputs outside the table: a repeated `author` parameter
 uses the last value, `ids: [1]` is a 422, an empty list publishes nothing. A batch with one unreadable
 ID is a 404 and writes nothing: no partial publish. Two concurrent identical bulk publishes both
-succeeded, with the same final state.
+succeeded, with the same final state. The TypeScript `ID` stops at 15 digits so that `Number` is
+exact: with Python's 18, `9007199254740993` rounded to 2^53 and opened, then published, article
+`9007199254740992`. IDs past 2^53 stay strings or `bigint` in Node.
 
 ### Find the bug
 
@@ -233,7 +235,7 @@ Authors get a dashboard of their own drafts, at `/users/{uid}/drafts/{aid}`.
 import type { Express } from "express";
 import type { Article, Principal } from "./rules.js";
 
-const ID = /^[1-9][0-9]{0,17}$/;
+const ID = /^[1-9][0-9]{0,14}$/;
 
 export function addDashboardRoutes(app: Express, articles: Map<number, Article>) {
   app.get("/users/:uid/drafts/:aid", (req, res) => {
