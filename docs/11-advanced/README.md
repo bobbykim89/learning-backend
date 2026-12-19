@@ -41,3 +41,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `database-internals.md` covers storage, WAL and buffer-pool internals; `mvcc-and-vacuum.md` covers MVCC as
 > it affects application behaviour (bloat, `VACUUM`, long transactions). See [Phase 2 — MVCC in Postgres;
 > bloat and `VACUUM`](../02-data/transactions-and-concurrency/mvcc-and-vacuum.md).
+
+> `buy-vs-build.md` covers evaluating vendors in general; what to delegate for identity and what stays yours is [Phase 3 — Identity providers](../03-security/authentication/identity-providers.md).
+
+> `buy-vs-build.md` covers deciding whether to adopt a dependency; the integrity and vulnerabilities of dependencies is [Phase 3 — Supply chain](../03-security/data-protection-and-operations/supply-chain-security.md).

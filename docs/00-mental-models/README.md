@@ -53,6 +53,14 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > covers how many database connections that implies, and pooling them. See [Phase 2 — Connection
 > pooling](../02-data/performance/connection-pooling.md).
 
+> `tls-fundamentals.md` covers the TLS handshake and how mTLS works; choosing how services prove who they are is [Phase 3 — Service-to-service auth](../03-security/authorization/service-to-service-auth.md).
+
+> `identifier-strategies.md` covers the enumeration risk of each ID scheme; why an unguessable ID is no substitute for an ownership check is [Phase 3 — IDOR / broken object-level authorization](../03-security/authorization/broken-object-level-authorization.md).
+
+> `serialization-formats.md` also covers formats and their compatibility; formats whose loading runs code or changes prototypes are [Phase 3 — Insecure deserialization](../03-security/application-vulnerabilities/insecure-deserialization.md).
+
+> `tls-fundamentals.md` covers how TLS works; which layers to encrypt and who holds the keys is [Phase 3 — Encryption at rest vs in transit vs application-level](../03-security/data-protection-and-operations/encryption-and-key-management.md).
+
 ## Chapter build
 
 **Build:** One small HTTP server, written twice, once in Python (`asyncio`-based)

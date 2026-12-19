@@ -33,3 +33,9 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `timeouts-and-deadlines.md` covers request deadlines and propagating budgets across calls; `long-transactions.md` covers
 > database-side timeouts and why a long transaction hurts the database. See [Phase 2 — Long transactions and why they're a
 > production hazard](../02-data/transactions-and-concurrency/long-transactions.md).
+
+> `degraded-modes.md` covers designing partial operation and fallbacks; fail-closed as a security default, and where it must hold, is [Phase 3 — Defense in depth, least privilege, fail-closed, secure defaults](../03-security/foundations/security-principles.md).
+
+> `logging-in-production.md` covers the log pipeline, levels, sampling and cost; what must never be logged, and redaction, is [Phase 3 — PII handling, data classification, tokenization, log redaction](../03-security/data-protection-and-operations/pii-and-data-classification.md).
+
+> `logging-in-production.md` covers operational logs; the security audit log is [Phase 3 — Audit logging](../03-security/data-protection-and-operations/audit-logging.md).

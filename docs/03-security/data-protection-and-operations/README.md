@@ -29,3 +29,25 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > `audit-trails-and-temporal-data.md` covers history tables and temporal data as part of the model. See
 > [Phase 2 — Audit trails, history tables, temporal/bitemporal
 > data](../../02-data/modeling-patterns/audit-trails-and-temporal-data.md).
+
+> `pii-and-data-classification.md` covers what must never be logged, and redaction; the log pipeline, levels, sampling and cost are [Phase 7 — Structured logging, correlation/request IDs, log levels, sampling, cost control](../../07-reliability-and-operations/logging-in-production.md).
+
+> `audit-logging.md` covers the security audit log; operational logs are [Phase 7 — Structured logging, correlation/request IDs, log levels, sampling, cost control](../../07-reliability-and-operations/logging-in-production.md).
+
+> `secrets-management.md` covers where application secrets live and how they reach the running process; secrets in CI, and OIDC federation for pipelines, are [Phase 8 — Secrets in CI, OIDC-based cloud auth](../../08-infrastructure-and-delivery/ci-secrets-and-oidc.md).
+
+> `encryption-and-key-management.md` covers which layers to encrypt and who holds the keys; how TLS works is [Phase 0 — TLS](../../00-mental-models/tls-fundamentals.md).
+
+> `supply-chain-security.md` covers the integrity and vulnerabilities of dependencies; deciding whether to adopt one is [Phase 11 — Buy vs build, and evaluating vendors and open-source dependencies](../../11-advanced/buy-vs-build.md).
+
+> `container-hardening.md` covers runtime restrictions as a security control (non-root, read-only filesystem, dropped capabilities); building small, reproducible images is [Phase 8 — Image hygiene](../../08-infrastructure-and-delivery/image-hygiene.md).
+
+> `compliance-basics.md` covers data residency as a legal requirement; the architecture that serves it is [Phase 10 — Multi-region](../../10-scaling/multi-region.md).
+
+> `audit-logging.md` covers designing the record itself; the definitions, and where each of authentication, authorization and accounting happens in a request, are [Authentication vs authorization vs accounting](../foundations/authn-authz-accounting.md).
+
+> `rate-limiting-as-security.md` also covers throttling guessing and credential stuffing; enumeration resistance in sign-up, login and reset is [Account lifecycle security](../authentication/account-lifecycle-security.md).
+
+> `security-headers.md` covers the header set as a whole, including CSP and HSTS; content types, the sanitization boundary and `nosniff` are [XSS from the backend's perspective](../application-vulnerabilities/xss-backend-perspective.md).
+
+> `supply-chain-security.md` covers dependency integrity and scanning; the process that responds is [Responsible disclosure, CVE monitoring, patch cadence](disclosure-and-patch-cadence.md).

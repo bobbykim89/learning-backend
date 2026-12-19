@@ -43,3 +43,11 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `managed-databases.md` covers buying a database as a managed service; `document-stores.md` covers modeling
 > for a document store. See [Phase 2 — Document stores](../02-data/beyond-relational/document-stores.md).
+
+> `load-balancers-and-proxies.md` covers the service mesh as infrastructure that can carry service identity; workload identity and authentication between services is [Phase 3 — Service-to-service auth](../03-security/authorization/service-to-service-auth.md).
+
+> `cloud-networking.md` covers egress control in the network; allowlists and DNS rebinding in the application are [Phase 3 — SSRF](../03-security/application-vulnerabilities/ssrf.md).
+
+> `ci-secrets-and-oidc.md` covers secrets in CI, and OIDC federation for pipelines; where application secrets live and how they reach the running process is [Phase 3 — Secrets management](../03-security/data-protection-and-operations/secrets-management.md).
+
+> `image-hygiene.md` covers building small, reproducible images; runtime restrictions as a security control (non-root, read-only filesystem, dropped capabilities) are [Phase 3 — Container and runtime hardening](../03-security/data-protection-and-operations/container-hardening.md).
