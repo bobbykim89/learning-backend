@@ -43,7 +43,9 @@ already rotated is **reuse**, and it revokes the whole family: the thief's copy 
 both send it. The first rotates it; the second is reuse, and the user is signed out though nothing was
 stolen. A **grace window** accepts a just-rotated token for a few seconds. The snippets give such a
 request an access token but no refresh token, and leave the family alone; for those seconds, a thief's
-replay goes unnoticed too.
+replay goes unnoticed too. This helps only when the refreshers share one token store (the browser's
+cookie jar when the token is an `HttpOnly` cookie, or one app's storage), so the late one next uses R2.
+A refresher that keeps its own copy still holds R1, and its next refresh is reuse.
 
 **Storage on the server.** Keep a SHA-256 digest of each refresh token, so a leaked table cannot be
 replayed. A password hash's salt and slowness defend guessable secrets
@@ -58,10 +60,8 @@ events must end sessions is [Account lifecycle security](account-lifecycle-secur
 
 ## Why it exists (what came before)
 
-OAuth 2.0 (RFC 6749, October 2012) introduced refresh tokens. RFC 6819 (January 2013) §5.2.2.3
-described rotation and warned it "may cause problems in clustered environments". RFC 9700 made rotation
-or sender-constraining a MUST for public clients; OAuth 2.1 (draft-ietf-oauth-v2-1-18, 11 December
-2026, still a draft) repeats it in §4.3.1.
+OAuth 2.0 (RFC 6749, October 2012) introduced refresh tokens; RFC 6819 (January 2013) §5.2.2.3
+described rotation and warned it "may cause problems in clustered environments".
 
 ## Smallest example
 
@@ -251,10 +251,11 @@ def refresh(presented: str) -> tuple[str, str] | None:
 Every rotation starts a new 30 days: `new_refresh_token` dates each token's expiry from *now*, so the
 code enforces 30 days without use, not 30 days since sign-in. Whoever holds the phone, or a copy of
 its refresh token, refreshes at least every 30 days and stays signed in for ever; reuse detection never
-fires, because the owner's other devices are in other families. RFC 10017 (browser-based apps, August 2026)
-§6.3.2.3: servers "MUST NOT, upon issuing a rotated refresh token, extend the lifetime of the new
-refresh token beyond the lifetime of the initial refresh token if the refresh token has a preestablished
-expiration time"; OAuth 2.1 draft-18 §9.3.2 says the same.
+fires, because the owner's other devices are in other families. RFC 10017 (browser-based apps,
+August 2026) §6.3.2.3: servers "MUST NOT, upon issuing a rotated refresh token, extend the lifetime of
+the new refresh token beyond the lifetime of the initial refresh token if the refresh token has a
+preestablished expiration time"; OAuth 2.1 (draft-ietf-oauth-v2-1-18, still a draft) §9.3.2 says the
+same.
 
 Reproduced by calling the code with the clock moved and the stolen token refreshed every six days: on
 day 90 it still got access tokens. With the fix, refreshes worked until day 24 and were refused on
@@ -287,12 +288,15 @@ flow". For DPoP or mTLS binding: a stolen token is useless without the client's 
 concurrent refreshes are harmless. Against: every client must create, guard and use a key, and the
 server must check proofs. Neither binding was built here.
 
-**Grace window or strict reuse detection.** For a window: concurrent tabs and retries do not sign the
-user out. Against: for its length a replay passes silently, and a thief who rotated first is caught
-only at the user's next refresh, as the run showed. The alternative, one refresh at a time per client,
-keeps detection strict and moves the work into every client. Recommendation: strict detection where
-the client can serialize refreshes (one mobile process, a backend holding the token); a window of
-seconds, sized to how far apart concurrent refreshes arrive, where it cannot (independent tabs).
+**Grace window or strict reuse detection.** For a window: refreshers that share one token store do
+not sign the user out by refreshing together. Against: for its length a replay passes silently, and a
+thief who rotated first is caught only at the user's next refresh, as the run showed. It does nothing
+for refreshers with separate copies: the late one's next refresh, one access-token lifetime on, is
+reuse, as the direct-call run showed. The alternative, one refresh at a time per client, keeps
+detection strict and moves the work into every client. Recommendation: strict detection where the
+client can serialize refreshes; a window of seconds, sized to how far apart concurrent refreshes
+arrive, where several refreshers share one store and cannot be serialized (tabs sharing an `HttpOnly`
+cookie). Refreshers with separate copies need serializing, or separate sign-ins.
 
 **Idle expiry or a fixed sign-in lifetime.** Idle expiry alone, as in the smallest example, keeps an
 active user, or a thief who keeps the token in use, signed in for ever. A lifetime fixed at sign-in and
@@ -307,8 +311,9 @@ refresh token that lasts 8 hours from the first authorization.
   usable only by its client already (RFC 9700 §2.2.2), so rotation is optional.
 - **Can the client hold a private key and prove possession on each refresh?** Then sender-constrained
   tokens avoid rotation's race and lost responses. If not, rotation.
-- **Can several parts of one client refresh at once (tabs, threads)?** Then a grace window of seconds,
-  or a client that serializes refreshes. If one process refreshes, strict reuse detection.
+- **Can several refreshers sharing one token store refresh at once (tabs on one cookie, threads)?**
+  Then a grace window of seconds, or serialized refreshes. If one refresher at a time, strict reuse
+  detection; if they keep separate copies, a window does not help: serialize, or sign each in.
 - **Must a stolen or lost device stop working by a fixed date?** Then a lifetime fixed at sign-in and
   never extended. If inactivity is the only concern, idle expiry alone.
 - **How soon must sign-out or a password change cut off API access?** Within one access-token
@@ -331,7 +336,7 @@ refresh token that lasts 8 hours from the first authorization.
 Checked in this session:
 
 - RFC 6749 §1.5, §2.1; RFC 6819 §3.3, §5.1.4.1.3, §5.1.5.2, §5.2.2.3; RFC 9700 §2.2.2, §4.14; RFC
-  10017 §6.3.2.3; draft-ietf-oauth-v2-1-18 §4.3.1–§4.3.3, §9.3.2; PostgreSQL 18 docs §13.2.1.
+  10017 §6.3.2.3; draft-ietf-oauth-v2-1-18 §4.3.3, §9.3.2; PostgreSQL 18 docs §13.2.1.
 - Snippets type-checked (`mypy --strict`, `tsc --strict`) and run as described; FastAPI ran `async
   def` endpoints on uvicorn's main thread; Find the bug reproduced and the fix shown to stop it.
 
@@ -348,5 +353,5 @@ Not checked:
 - [RFC 6819 — OAuth 2.0 Threat Model and Security Considerations](https://www.rfc-editor.org/rfc/rfc6819), §3.3, §5.1.4.1.3, §5.1.5.2, §5.2.2.3
 - [RFC 9700 — Best Current Practice for OAuth 2.0 Security](https://www.rfc-editor.org/rfc/rfc9700), §2.2.2, §4.14
 - [RFC 10017 — OAuth 2.0 for Browser-Based Applications](https://www.rfc-editor.org/rfc/rfc10017), §6.3.2.3
-- [draft-ietf-oauth-v2-1-18 — The OAuth 2.1 Authorization Framework](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18), §4.3, §9.3.2
+- [draft-ietf-oauth-v2-1-18 — The OAuth 2.1 Authorization Framework](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18), §4.3.3, §9.3.2
 - [PostgreSQL 18 — Transaction isolation](https://www.postgresql.org/docs/18/transaction-iso.html), §13.2.1

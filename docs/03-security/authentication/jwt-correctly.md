@@ -29,12 +29,26 @@ containers exist:
 For HMAC, OWASP: "A different secret must be used for each (issuer, audience) pair", at least as long
 as the hash output (256 bits for `HS256`), never a password (RFC 8725 §3.5).
 
-**Which algorithm** is a moving target. RFC 7518 §3.1 (2015) marked `HS256` Required, `RS256`
-Recommended and `ES256` "Recommended+". The OWASP cheat sheet now marks `RS256`, `ES256` and EdDSA
-"Not recommended", keeps HMAC "Recommended", says "Prefer ES384 where classical interoperability is
-required", calls `PS256`–`PS512` a "Classical fallback", and lists ML-DSA (RFC 9964, May 2026). RFC
-8725 §3.2: "Applications MUST therefore be designed to enable cryptographic agility." Snippets use
-`ES384`.
+**Which algorithm** is a moving target, and the reasons differ by row. RFC 7518 §3.1 (2015) marked
+`HS256` Required, `RS256` Recommended and `ES256` "Recommended+"; RFC 8725 calls none of them broken.
+The OWASP cheat sheet now marks them differently, each on its own ground:
+
+- `ES256` "Not recommended. P-256 is treated as broken; replace now." OWASP's Post-Quantum
+  Cryptography Cheat Sheet (same series, read 2026-12-18) rests this on a reported, unconfirmed
+  weakness: Bruce Schneier "reports hearing from a source that P-256 is weaker than expected. The
+  practical impact is unknown."
+- EdDSA "Not recommended", "Deprecated by this series": OWASP's own position, resting on Filippo
+  Valsorda's inference of a classical weakness that "might also affect Curve25519". No break is cited.
+- `RS256` "Not recommended", with no reason given; `PS256`–`PS512`, the same RSA keys with PSS
+  padding, remain a "Classical fallback". HMAC stays "Recommended".
+- Every classical signature, `ES384` and `PS256` included, is quantum-vulnerable: OWASP cites NIST IR
+  8547 as deprecating them "after 2030" and disallowing them "after 2035". The way off is ML-DSA
+  (RFC 9964, May 2026), usable only where every verifier supports it.
+
+The snippets use `ES384`, which OWASP prefers "where classical interoperability is required"; it is
+no more quantum-safe than `ES256`. Often the choice is not the verifier's: OpenID Connect Core §15.1
+says "OPs MUST support signing ID Tokens with the RSA SHA-256 algorithm", and §3.1.3.7 calls `RS256`
+"the default". RFC 8725 §3.2: "Applications MUST therefore be designed to enable cryptographic agility."
 
 **`alg: none` and `alg` confusion** (RFC 8725 §2.1). The token's author writes the header, `alg`
 included. An attacker sets `"alg": "none"` and drops the signature, or switches `RS256` to `HS256` and
@@ -69,10 +83,9 @@ fetch (`cooldown_duration`, `cooldownDuration`).
 
 ## Why it exists (what came before)
 
-RFCs 7515–7519 were published together in May 2015: JWS, JWE, JWK and JWA from the IETF JOSE working
-group, JWT from the OAuth working group, to carry assertions between parties that share no database.
-Libraries that trusted the header's `alg` were soon found open to the `none` and RS256-to-HS256 attacks
-(RFC 8725 §2.1 cites CVE-2015-9235), and RFC 8725 (February 2020) collected the fixes.
+RFCs 7515–7519 (May 2015) came from the JOSE and OAuth working groups; after libraries that trusted
+the header's `alg` fell to the attacks above (RFC 8725 §2.1 cites CVE-2015-9235), RFC 8725 (February
+2020) collected the fixes.
 
 ## Smallest example
 
@@ -179,9 +192,10 @@ verifier refetched: new tokens passed, and old tokens still before their `exp` w
 
 A B2B app lets each customer company, a tenant, sign its staff in through the company's own identity
 provider. When a tenant is set up, it registers an issuer URL and a JWKS URL; a token from that issuer
-gives access to that tenant's data only. Tenants run their identity providers themselves. A scheduled
-job calls `refreshKeys` every five minutes, and tenants publish a new key a day before they sign with
-it. Every route calls `tenantUser`.
+gives access to that tenant's data only. JWKS URLs are checked at registration: HTTPS, on the
+tenant's verified domain, resolving to a public address. Tenants run their identity providers
+themselves. A scheduled job calls `refreshKeys` every five minutes, and tenants publish a new key a day
+before they sign with it. Every route calls `tenantUser`.
 
 ```typescript
 import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from "jose";
@@ -261,7 +275,8 @@ secrets must be distributed and rotated in private. For public keys: verifiers h
 JWKS serves any number of them, and rotation is a `kid` change. Against: a JWKS endpoint every verifier
 depends on, key pairs to manage, larger tokens, and shifting algorithm advice (OWASP, above).
 Recommendation: HMAC only when issuer and verifier are one service; otherwise public keys, with the
-allowed algorithms pinned per issuer.
+allowed algorithms pinned per issuer. Which public-key algorithm depends on what the issuer can sign
+with and every verifier can check; plan the move to ML-DSA as a migration timed by NIST IR 8547.
 
 **JWS or JWE.** JWE hides claims from the client and intermediaries, at the cost of a decryption key at
 each recipient and nested processing. OWASP: use it "only when the claims must travel with the token
@@ -284,6 +299,9 @@ fetches and riding out JWKS outages; short means a withdrawn key stops verifying
   (RFC 8725 §3.12). If it mints one kind for one API, no token from it can be mistaken for another.
 - **Do verifiers accept tokens from more than one issuer?** Then one key set per issuer, selected by
   `iss` before verification, as in the fix. With a single issuer, one configured JWKS URL is enough.
+- **Do you choose the signing algorithm, or does an identity provider?** If the provider does, pin
+  what it signs with (often `RS256`, the OpenID Connect default) and track its migration. If you do,
+  `ES384` or `PS256` today, and ML-DSA once every verifier supports it.
 - **Must a leaked signing key stop verifying within minutes?** Then short JWKS cache and token
   lifetimes, paid for in fetches. If hours are acceptable, a longer cache rides out JWKS outages.
 
@@ -309,7 +327,8 @@ Checked in this session:
 
 - RFC 7515 §4.1.4, §7.1; RFC 7516 §7.1; RFC 7518 §3.1; RFC 7519 §4.1.3–§4.1.6, §11.2; RFC 8037; RFC
   8725 §2.1, §2.2, §3.1, §3.2, §3.5, §3.8–§3.12; RFC 9068 §4; RFC 9964's title and date; OpenID Connect
-  Core 1.0 errata set 2 §10.1.1; OWASP JWT Cheat Sheet (GitHub source, last commit 2026-12-14).
+  Core 1.0 errata set 2 §3.1.3.7, §10.1.1, §15.1; OWASP JWT Cheat Sheet (GitHub source, last commit
+  2026-12-14) and Post-Quantum Cryptography Cheat Sheet, Stage 2 (read 2026-12-18).
 - Snippets type-checked (`mypy --strict`, `tsc --strict`) and run; rotation and withdrawal run in real
   time; library defaults read in source and confirmed by counting JWKS fetches; Find the bug reproduced
   and the fix shown to stop it.
@@ -317,7 +336,8 @@ Checked in this session:
 Not checked:
 
 - draft-ietf-oauth-rfc8725bis-10 would obsolete RFC 8725 if approved; only §2.11, §3.8, §3.11 read.
-- NIST IR 8547, which OWASP cites for retiring classical signatures; ML-DSA support in PyJWT and jose.
+- NIST IR 8547, which OWASP cites for the 2030 and 2035 dates; the Schneier and Valsorda posts and the
+  NSA advisory OWASP cites for P-256. ML-DSA support in PyJWT and jose.
 - What an identity provider such as Keycloak does with `typ`, key rotation and JWKS caching headers.
 - The history in "Why it exists" is from memory, apart from the RFC dates and the CVE RFC 8725 cites.
 
@@ -330,7 +350,8 @@ Not checked:
 - [RFC 7519 — JSON Web Token](https://www.rfc-editor.org/rfc/rfc7519), §4.1, §11.2
 - [RFC 8725 — JSON Web Token Best Current Practices](https://www.rfc-editor.org/rfc/rfc8725)
 - [RFC 9068 — JWT Profile for OAuth 2.0 Access Tokens](https://www.rfc-editor.org/rfc/rfc9068), §4
-- [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), §10.1.1
+- [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), §3.1.3.7, §10.1.1, §15.1
+- [OWASP Post-Quantum Cryptography Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Post_Quantum_Cryptography_Cheat_Sheet.html), Stage 2 (read 2026-12-18)
 - [OWASP JSON Web Token Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_Cheat_Sheet.html) (read 2026-12-18)
 - [draft-ietf-oauth-rfc8725bis-10](https://datatracker.ietf.org/doc/draft-ietf-oauth-rfc8725bis/)
 - [PyJWT documentation](https://pyjwt.readthedocs.io/)
