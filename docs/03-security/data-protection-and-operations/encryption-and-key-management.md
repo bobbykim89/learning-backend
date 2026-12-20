@@ -132,9 +132,11 @@ def email_lookup(index_key: bytes, tenant_id: int, email: str) -> bytes:
     return hmac.digest(index_key, f"{tenant_id}\x00{normalized}".encode(), "sha256")
 ```
 
-TypeScript, Node 24.24.0's Web Crypto (`subtle` is asynchronous, hence `Promise<Buffer>`). It zeroes
-its copies of raw keys on every exit path; Python's `bytes` cannot be wiped, so the Python version
-leaves them to the garbage collector:
+TypeScript, Node 24.24.0's Web Crypto (`subtle` is asynchronous, hence `Promise<Buffer>`). Neither
+runtime can guarantee a key is erased: the response bytes, the parsed body and the base64 string hold
+it until the garbage collector reclaims them, as do the `CryptoKey` and `AESGCM` objects. The
+TypeScript version zeroes its decoded `Buffer`s on every exit path, one copy of several; Python's
+`bytes` cannot be zeroed at all:
 
 ```typescript
 import { createHmac, randomBytes, webcrypto } from "node:crypto";

@@ -76,6 +76,7 @@ KV `secret/content-service/database` holds a static credential; the code uses th
 Python, httpx 0.29.0 and psycopg_pool 3.3.4:
 
 ```python
+import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -92,8 +93,8 @@ def vault(method: str, path: str, token: str | None = None, body: object = None)
     res = VAULT.request(method, path, json=body, headers={"X-Vault-Token": token} if token else {})
     if res.status_code >= 400:
         raise VaultError(f"{method} {path}: HTTP {res.status_code}")  # never the body
-    try:
-        return res.json() if res.content else {}
+    try:  # strict UTF-8 (a BOM allowed), as in the TypeScript version; bad bytes raise ValueError
+        return json.loads(res.content.decode("utf-8-sig")) if res.content else {}
     except ValueError:
         raise VaultError(f"{method} {path}: not JSON") from None
 def pick(body: object, *path: str) -> object:
@@ -153,8 +154,11 @@ export async function vault(method: string, path: string, token?: string, body?:
     await res.body?.cancel();
     throw new VaultError(`${method} ${path}: HTTP ${res.status}`); // never the body
   }
-  const raw = await res.text();
-  try { return raw ? JSON.parse(raw) : {}; } catch { throw new VaultError(`${method} ${path}: not JSON`); }
+  const bytes = await res.arrayBuffer();
+  try { // res.text() would turn bad UTF-8 into U+FFFD; fatal mode throws instead
+    const raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return raw ? JSON.parse(raw) : {};
+  } catch { throw new VaultError(`${method} ${path}: not JSON`); }
 }
 function pick(body: unknown, path: string[]): unknown {
   for (const key of path) {
@@ -203,10 +207,11 @@ export async function shutdown(token: string, pool: pg.Pool): Promise<void> {
 Both versions, against Vault 2.2.2 (dev mode) and PostgreSQL 18.7: a second login with the same
 `secret_id` got HTTP 400; the password was absent from `repr`, `str`, `util.inspect`, `JSON.stringify`
 and the pool objects' printed forms; after `shutdown` the PostgreSQL role was gone. Missing fields,
-`"10"`, `true`, `10.5`, `0`, `10**12`, `null`, an array, `""` and a non-JSON body raised `VaultError`
-in both; `10.0` was 10 in both; a duplicated key took the last value in both. At lease expiry (a 10 s
-role, no renewal) Vault ran the revocation statements: the open connection stayed up but every query
-on it failed with `permission denied for table users`, and a new login failed.
+`"10"`, `true`, `10.5`, `0`, `10**12`, `null`, an array, `""`, a non-JSON body, invalid or overlong
+UTF-8, UTF-8-encoded surrogates and a UTF-16 body raised `VaultError` in both, and a UTF-8 BOM was
+accepted by both; `10.0` was 10 in both; a duplicated key took the last value in both. At lease expiry
+(a 10 s role, no renewal) Vault ran the revocation statements: the open connection stayed up but every
+query on it failed with `permission denied for table users`, and a new login failed.
 
 ### Find the bug
 
