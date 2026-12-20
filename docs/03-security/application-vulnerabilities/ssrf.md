@@ -185,6 +185,7 @@ export async function fetchImage(url: string): Promise<Buffer> {
   }
   const response = await fetch(target, { dispatcher: publicOnly, redirect: "manual" });
   if (response.status !== 200 || !response.headers.get("content-type")?.startsWith("image/") || !response.body) {
+    await response.body?.cancel();
     throw new TypeError("not an image");
   }
   const chunks: Uint8Array[] = [];
@@ -324,6 +325,10 @@ cloud credentials that limit what a mistake can reach (IMDSv2 on AWS,
 - **Timeouts that are per step.** httpx's `timeout=5.0` and undici's `headersTimeout` and
   `bodyTimeout` limit each wait, not the whole request; a body trickling one chunk every four seconds
   holds a worker until the size cap. Add a total deadline if that matters.
+- **Rejecting without releasing.** Without the `cancel()` line, each early rejection (a redirect, a
+  404, a non-image type) left its connection open: 20 of 20 against a server that keeps trickling,
+  still open after 8 s. With it, 0. Python's `with` blocks close the connection on every exit, and
+  the size-cap `throw` in Node already cancels the stream by leaving the `for await` loop.
 - **Cost:** a blocklist to maintain as networks are added, one more DNS lookup per fetch that cannot
   be shared with the client's cache, and a test suite of encodings and a rebinding resolver.
 
