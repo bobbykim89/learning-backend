@@ -62,6 +62,10 @@ Start here when you are facing a decision rather than studying a topic. Each ent
 - **Where is authorization enforced: middleware, service layer, or the database?** — [Enforcement points](03-security/authorization/enforcement-points.md), [Broken object-level authorization](03-security/authorization/broken-object-level-authorization.md), [Multi-tenancy](02-data/modeling-patterns/multi-tenancy.md), [API gateways](05-api-design/api-gateways.md)
 - **Policy engine, or authorization in code?** — [Policy engines](03-security/authorization/policy-engines.md), [Authorization models](03-security/authorization/authorization-models.md), [Enforcement points](03-security/authorization/enforcement-points.md)
 - **How do services prove who they are to each other?** — [Service-to-service auth](03-security/authorization/service-to-service-auth.md), [TLS fundamentals](00-mental-models/tls-fundamentals.md), [JWT correctly](03-security/authentication/jwt-correctly.md)
+- **Does this API need CSRF protection?** — [CSRF](03-security/application-vulnerabilities/csrf.md), [Cookie security](03-security/authentication/cookie-security.md), [CORS](03-security/application-vulnerabilities/cors.md)
+- **What CORS policy does this API need?** — [CORS](03-security/application-vulnerabilities/cors.md), [CSRF](03-security/application-vulnerabilities/csrf.md)
+- **How is a server-side fetch of a user-supplied URL made safe?** — [SSRF](03-security/application-vulnerabilities/ssrf.md), [Webhooks you send](05-api-design/sending-webhooks.md), [Networking](08-infrastructure-and-delivery/cloud-networking.md)
+- **How are user files accepted and stored safely?** — [Path traversal, ZIP slip, unrestricted file upload](03-security/application-vulnerabilities/path-traversal-and-uploads.md), [File handling](05-api-design/file-uploads-and-downloads.md), [XSS from the backend's perspective](03-security/application-vulnerabilities/xss-backend-perspective.md)
 
 ## Concurrency and runtimes
 
