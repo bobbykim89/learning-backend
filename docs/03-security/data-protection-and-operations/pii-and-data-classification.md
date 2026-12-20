@@ -47,8 +47,9 @@ principle".
   additional information is the index key in Vault.
 - **Tokenization** is pseudonymization by a random substitute: the token is not computed from the value,
   and only the holder of the mapping can reverse it. `actor_ref` is a token; the mapping is
-  `audit_actors`. Deleting a mapping row cuts that link for good, which a keyed hash cannot do while
-  its key exists.
+  `audit_actors`. Deleting a mapping row cuts that link in the live database, which a keyed hash
+  cannot do while its key exists; backups holding the row, and logs joining `request_id` to
+  `user_id`, keep it until they expire.
 - **Anonymization** leaves nothing that identifies the person by "all the means reasonably likely to be
   used, such as singling out" (Recital 26), and then the law stops applying. SP 800-122 §4.2.4:
   de-identified data "for which a code or other association for re-identification no longer exists".
@@ -138,7 +139,9 @@ logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
 ```
 
 TypeScript, pino 10.4.0. A stack trace in Node begins with the error's message, so the frames are taken
-only after it:
+only after it. A child logger's bindings (`log.child`, pino-http's `req.log`) are serialized when the
+child is made and never pass through `formatters.log`; pino resets `formatters.bindings` for children,
+so the last lines put them through `allow` too:
 
 ```typescript
 import { pino } from "pino";
@@ -174,6 +177,10 @@ export const log = pino({
     },
   },
 });
+const makeChild = log.child; // a child's bindings never reach formatters.log, so they are filtered here
+log.child = function (this: unknown, bindings: Record<string, unknown>, options?: object) {
+  return Reflect.apply(makeChild, this, [allow(bindings), options]); // the same allowlist as each call
+} as typeof log.child;
 ```
 
 Each framework also logs unhandled errors itself, so both are routed through these loggers:
@@ -214,7 +221,8 @@ contained any of them:
 | A second sign-up with a taken address, starting schema (`email text`, `UNIQUE (tenant_id, email)`) | psycopg's `str(e)`, the default `logging.exception` and uvicorn's own traceback included `DETAIL: Key (tenant_id, email)=(1, alice.w@example.com) already exists.`; pg's `err.detail`, which pino's default serializer logs | `UniqueViolation` / `DatabaseError`, frames, `sqlstate` `23505`, the constraint name |
 | The same, encrypted schema | the DETAIL quoted `email_lookup` as `\xd8c4…`, reversible with the index key | the same as above |
 | `"signup %s"` with the address; an f-string or template | message logged as written | `invalid_event` |
-| Fields `email`, `user_id` holding the address, nested `body.user.password`, `headers.Authorization` | logged | dropped |
+| Fields `email`, `user_id` holding the address, nested `body.user.password`, `headers.Authorization`, `Cookie`, `Set-Cookie` | logged | dropped |
+| The address and a `Cookie` header bound to a child logger (`log.child`, Python's `LoggerAdapter`) | pino wrote both, past `formatters.log` | dropped |
 | Malformed JSON body | Express's default handler printed the error with the raw `body` property; Node's `JSON.parse` message quoted the input (`"alice.w@example.com" is not valid JSON`), Python's did not | `SyntaxError` and frames |
 | `Error("lookup failed\n    at alice.w@…")` | a filter keeping the `    at ` lines of `err.stack` kept the address as a frame | frames only (cut after the message) |
 | An exception chained to another (`from` / `cause`) | pino's default joined both messages | the outer type only |
@@ -224,11 +232,12 @@ statement with `$1` placeholders, to its own log. Its log is Confidential wherev
 an address in a unique key.
 
 **Denylist redaction, tried on the same inputs.** pino's `redact` with paths including `email`, `*.email`,
-`*.password` and `req.headers.authorization` replaced the address at the top level and one level
-down, and missed `body.user.email`, `users[0].email`, a header object built with `Authorization`, the
-keys `Email` and `contact`, the message text and the error message. A recursive, case-insensitive key
-filter in Python caught the nesting, the array and the capitalized keys, and still missed `contact`,
-the message and the exception text.
+`*.password`, `req.headers.authorization` and `req.headers.cookie` replaced the address at the top level
+and one level down, and missed `body.user.email`, `users[0].email`, headers built as `Authorization`
+or `Cookie`, a response's `set-cookie`, the keys `Email` and `contact`, the message text and the error
+message. A recursive, case-insensitive key filter in Python (`authorization`, `cookie` among its keys)
+caught the nesting, the array, both cookie spellings and the capitalized keys, and still missed
+`Set-Cookie`, `contact`, the message and the exception text.
 
 ### Find the bug
 

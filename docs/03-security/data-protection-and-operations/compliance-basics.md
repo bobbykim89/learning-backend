@@ -27,8 +27,9 @@ behaviour (Art. 3(1), 3(2)).
   users and a controller for its own customer accounts.
 - **Lawful basis.** Processing is lawful only under one of six bases in Art. 6(1): consent, contract,
   legal obligation, vital interests, public task, legitimate interests. The basis decides which rights
-  apply: portability only for consent or contract (Art. 20(1)(a)), objection only for public task or
-  legitimate interests (Art. 21(1)).
+  apply: portability only for consent or contract (Art. 20(1)(a)); objection, on grounds of the
+  person's situation, to processing based on public task or legitimate interests (Art. 21(1)), and to
+  direct marketing whatever the basis, with no grounds needed (Art. 21(2)).
 - **Principles that become code:** "data minimisation" and "storage limitation" (Art. 5(1)(c), (e)),
   and "accountability": the controller must "be able to demonstrate compliance" (Art. 5(2)).
 - **Records of processing** (Art. 30(1)): purposes, categories of people and data, recipients,
@@ -99,14 +100,35 @@ Where the content service holds data about user 2, and what erasure does there:
 | Store | Holds | Erasure |
 |---|---|---|
 | `users` | email ciphertext, `email_lookup`, `display_name` | row deleted |
-| `user_data_keys` | wrapped data keys | rows deleted: every copy of the ciphertext, in replicas and backups included, becomes unreadable |
+| `user_data_keys` | wrapped data keys | rows deleted: the ciphertext in the live database and its replicas becomes unreadable; backups keep the keys (below) |
 | `articles` | articles they wrote | `author_id` set to NULL by the foreign key; the text stays as the tenant's |
+| `coauthors` | articles they co-author | rows deleted by the foreign key |
 | `audit_actors` | their `actor_ref` | row deleted |
-| `audit_events` | records under `actor_ref`, `source_addr` | kept for the 13-month retention, no longer linked |
+| `audit_events` | records under `actor_ref`, `source_addr` | kept for the 13-month retention; still linkable through backups and operational logs until they expire (below) |
 | Operational logs | user ID, request IDs | expire with the log retention |
 | Caches, search index, analytics exports | display name, hashes | purged by jobs that read `erasures` (not built here) |
-| Processors (the email provider) | address, delivery history | told to delete (Art. 28(3)(g), §1798.105(c)(3)) |
+| Processors (the email provider) | address, delivery history | told to delete (§1798.105(c)(1)); the processor must help (Art. 28(3)(e)) |
 | Backups | everything, keys included, as of the backup | below |
+
+`articles` and `coauthors` are Part B's ([Enforcement points](../authorization/enforcement-points.md)),
+with one change. Part B keys people by a text ID with no foreign key, because it has no `users`
+table. Here there is one ([Encryption and key management](encryption-and-key-management.md)), so the
+user columns become foreign keys, and the keys are what reach these rows and make a late write fail.
+Part B's `own_or_shared` policy then compares with `current_setting('app.user_id', true)::bigint`.
+Without the keys, the job would have to clear `author_id` itself, which `NOT NULL` forbids, delete
+the `coauthors` rows, and lock out their writers as the key writer is locked out below:
+
+```sql
+CREATE TABLE articles (
+  id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  tenant_id bigint NOT NULL,
+  author_id bigint REFERENCES users ON DELETE SET NULL,  -- Part B: text NOT NULL, no key
+  status    text   NOT NULL CHECK (status IN ('draft', 'published')),
+  title     text   NOT NULL);
+CREATE TABLE coauthors (article_id bigint NOT NULL REFERENCES articles ON DELETE CASCADE,
+                        user_id    bigint NOT NULL REFERENCES users ON DELETE CASCADE,  -- Part B: text, no key
+                        PRIMARY KEY (article_id, user_id));
+```
 
 The job, Python:
 
@@ -118,14 +140,14 @@ from audit import AuditEvent, append
 def erase_user(conn: psycopg.Connection, key: bytes, user_id: int, requested_by: str, request_id: str) -> None:
     """requested_by: actor_ref of the user, or of the operator, who asked."""
     with conn.transaction():
-        row = conn.execute("SELECT u.tenant_id, a.actor_ref::text FROM users u JOIN audit_actors a ON a.user_id = u.id"
-                           " WHERE u.id = %s FOR UPDATE OF u", (user_id,)).fetchone()  # writers that lock this row now wait
+        row = conn.execute("SELECT u.tenant_id, a.actor_ref::text FROM users u LEFT JOIN audit_actors a"
+                           " ON a.user_id = u.id WHERE u.id = %s FOR UPDATE OF u", (user_id,)).fetchone()  # writers that lock this row now wait
         if row is None:
             raise LookupError(f"no user {user_id}")
-        append(conn, key, AuditEvent(row[0], requested_by, None, "user.erase", "user", row[1], "allowed", None,
-                                     request_id, None))
-        conn.execute("DELETE FROM user_data_keys WHERE user_id = %s", (user_id,))  # crypto-shreds every copy
-        conn.execute("DELETE FROM users WHERE id = %s", (user_id,))  # articles.author_id becomes NULL
+        append(conn, key, AuditEvent(row[0], requested_by, None, "user.erase", "user", row[1] or "unknown", "allowed",
+                                     None, request_id, None))  # no mapping row: no record names them
+        conn.execute("DELETE FROM user_data_keys WHERE user_id = %s", (user_id,))  # live ciphertext unreadable
+        conn.execute("DELETE FROM users WHERE id = %s", (user_id,))  # author_id NULL, coauthors rows deleted
         conn.execute("DELETE FROM audit_actors WHERE user_id = %s", (user_id,))  # records keep a bare actor_ref
         conn.execute("INSERT INTO erasures (user_id) VALUES (%s)", (user_id,))  # to re-apply after a restore
 ```
@@ -141,14 +163,14 @@ export async function eraseUser(db: pg.ClientBase, key: Buffer, userId: bigint, 
   const id = userId.toString();
   await db.query("BEGIN");
   try {
-    const { rows } = await db.query<{ tenant_id: string; actor_ref: string }>(
-      `SELECT u.tenant_id, a.actor_ref::text AS actor_ref FROM users u JOIN audit_actors a ON a.user_id = u.id
+    const { rows } = await db.query<{ tenant_id: string; actor_ref: string | null }>(
+      `SELECT u.tenant_id, a.actor_ref::text AS actor_ref FROM users u LEFT JOIN audit_actors a ON a.user_id = u.id
        WHERE u.id = $1 FOR UPDATE OF u`, [id]); // writers that lock this row now wait
     if (rows.length === 0) throw new RangeError(`no user ${userId}`);
     await append(db, key, { tenantId: BigInt(rows[0].tenant_id), actorRef: requestedBy, onBehalfOf: null, action: "user.erase",
-      targetType: "user", targetId: rows[0].actor_ref, outcome: "allowed", reason: null, requestId, sourceAddr: null });
-    await db.query("DELETE FROM user_data_keys WHERE user_id = $1", [id]); // crypto-shreds every copy
-    await db.query("DELETE FROM users WHERE id = $1", [id]); // articles.author_id becomes NULL
+      targetType: "user", targetId: rows[0].actor_ref ?? "unknown", outcome: "allowed", reason: null, requestId, sourceAddr: null });
+    await db.query("DELETE FROM user_data_keys WHERE user_id = $1", [id]); // live ciphertext unreadable
+    await db.query("DELETE FROM users WHERE id = $1", [id]); // author_id NULL, coauthors rows deleted
     await db.query("DELETE FROM audit_actors WHERE user_id = $1", [id]); // records keep a bare actor_ref
     await db.query("INSERT INTO erasures (user_id) VALUES ($1)", [id]); // to re-apply after a restore
     await db.query("COMMIT");
@@ -167,20 +189,25 @@ encrypted address. Three writers ran for a second before and after the job: one 
 as user 2 with an audit record, one changing their address (`load_cipher`, seal, `UPDATE users`, fail
 if no row), one adding data key versions with Task 1's `new_data_key` in transactions of its own. The
 job, in either runtime, ended with no `users` row, no `audit_actors` row, no article with
-`author_id = 2`, one `erasures` row, and the audit chain verifying; the user's records (229 in the
-Python run) were still there under their unlinked `actor_ref`. After the commit, publishes failed
-with `23503` (foreign key) and address changes found no data key or no row. But the key writer,
-which touches no row the job locks, left new `user_data_keys` rows for user 2: 69 in the Python run,
-71 in the Node run. With that writer taking `SELECT 1 FROM users WHERE id = $1 FOR KEY SHARE` first
-and stopping when it got nothing: 0 left. Every writer to a store keyed by user needs a foreign key
+`author_id = 2`, no `coauthors` row for user 2 (the two co-authored articles kept), one `erasures`
+row, and the audit chain verifying; the user's records (223 in the Python run) were still there
+under their `actor_ref`, its mapping row gone. After the commit, publishes failed with `23503`
+(foreign key) and address changes found no data key or no row. But the key writer, which touches no
+row the job locks, left 69 new `user_data_keys` rows for user 2 in each run. With that writer taking
+`SELECT 1 FROM users WHERE id = $1 FOR KEY SHARE` first and stopping when it got nothing: 0 left.
+User 4, who never signed in and has no `audit_actors` row, was erased the same way, its record's
+target `unknown`; an ID with no user raised. Every writer to a store keyed by user needs a foreign key
 to `users` or that lock, or the erasure's lock protects nothing there.
 
 **Backups and restores.** A dump taken before the erasure, restored into another database: its
 `erasures` table was empty, as it was at dump time, and user 2's address decrypted. Re-applying the
 erasure for every ID in the **live** `erasures` table made `load_cipher` raise `no data key for user
 2`. Crypto-shredding does not reach `email_lookup`: in that backup, the live index key and a
-candidate list containing the address found it. Until the backup expires, the erasure holds only as
-long as every restore is followed by that re-application.
+candidate list containing the address found it. The same backup held user 2's `audit_actors` row,
+whose `actor_ref` matched the live audit records; and the operational logs carry `request_id` beside
+`user_id`, which joins any of those records back to user 2. The pseudonym is unlinked only when the
+last backup and the last log line that carry it expire. Until then, the erasure holds only as long as
+every restore is followed by that re-application.
 
 ## Tradeoffs & when it's wrong
 
@@ -191,10 +218,12 @@ users' context survive. **Against:** anonymous is a high bar (Recital 26's "mean
 be used"); a pseudonymous remainder, such as the audit log's `actor_ref` with `source_addr`, is still
 personal data and still has to justify its retention.
 
-**For crypto-shredding:** one delete reaches every copy of the ciphertext, replicas and backups
-included, with no backup rewritten. **Against:** it reaches only what was encrypted under the person's
-key: the blind index, `display_name`, logs and exports need their own erasure, and a restore brings the
-keys back.
+**For crypto-shredding:** one delete makes the ciphertext unreadable wherever the deleted key was the
+only copy, with no backup rewritten. That includes backups only when the keys live in a store whose
+backups expire before the deadline. Here they sit in the same database, so every backup keeps them,
+and a backup is reached only by re-applying the erasure list. **Against:** it reaches only what was
+encrypted under the person's key: the blind index, `display_name`, logs and exports need their own
+erasure, and a restore brings the keys back.
 
 Recommendation, given those cases: inventory every store first; delete or crypto-shred what is only
 the person's; null out authorship and keep the tenant's content; keep audit records under a
@@ -211,9 +240,9 @@ database serves traffic.
   your processors.
 - **Does a law require you to keep some of the data** (invoices, security records)? If yes, keep that
   part, restrict access, and erase the rest. If no, erase all of it.
-- **Do backups outlive the erasure deadline?** If yes, crypto-shred, re-apply the erasure list after
-  every restore, and say so in the records of processing. If no, deleting from the primary and waiting
-  for backups to expire may be enough.
+- **Do backups outlive the erasure deadline?** If yes, keep data keys in a store whose backups expire
+  first, or re-apply the erasure list after every restore, and say so in the records of processing.
+  If no, deleting from the primary and waiting for backups to expire may be enough.
 - **Do other users' records depend on the person's rows** (articles, comments, shared documents)? If
   yes, anonymize the reference and keep the content. If no, delete the rows.
 

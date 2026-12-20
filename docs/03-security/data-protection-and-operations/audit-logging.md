@@ -56,7 +56,9 @@ REVOKE TEMPORARY ON DATABASE content FROM PUBLIC;
 **The actor is pseudonymous.** `actor_ref` is a token in the sense of
 [PII handling](pii-and-data-classification.md): random, with its only link to a user in
 `audit_actors`, and loaded into the principal at sign-in. Erasure deletes the mapping row and leaves
-the records, so [Compliance orientation](compliance-basics.md) never rewrites the audit log. A
+the records, so [Compliance orientation](compliance-basics.md) never rewrites the audit log. Two links
+remain until they expire: backups taken before the erasure hold the mapping row, and `request_id`
+joins a record to operational log lines that carry `user_id`. A
 failed sign-in has `actor_ref` NULL and names the claimed account by its `actor_ref`, or
 `target_id = 'unknown'`; never by the address typed.
 
