@@ -320,7 +320,9 @@ Headers Cheat Sheet recommends.
 - **Will every subdomain serve HTTPS for the next `max-age`?** If so, send `includeSubDomains` from
   the apex, and preload is possible. If any is HTTP-only, keep HSTS to named hosts.
 - **Is the response JSON no one renders as a page?** Then the JSON CSP, `nosniff` and CORP do the
-  work; a nonce, `Referrer-Policy` and `Permissions-Policy` change nothing for it.
+  work; a nonce, `Referrer-Policy` and `Permissions-Policy` change nothing for it. If the route can
+  also be opened as a page (an HTML error page, a download), it needs the page policy and its nonce,
+  so decide the route's kind on the server, not from the path.
 - **Does someone read violation reports and own the policy?** If so, run strict in report-only, then
   enforce. If not, enforce the looser policy now rather than collect reports nobody reads.
 
