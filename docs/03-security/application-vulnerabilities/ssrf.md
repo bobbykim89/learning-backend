@@ -74,10 +74,13 @@ to the web Top 10 in 2021 and the API list in 2023 (the 2021 date is from memory
 
 ## Smallest example
 
-Both versions resolve once, refuse if any address is in the blocklist, and connect to the
-address they checked; IPv4-mapped IPv6 addresses are checked as their IPv4 address. Redirects are
-not followed, and timeouts and a size cap are set explicitly because the two clients' defaults
-differ. Python, httpx 0.29.0:
+Both versions resolve once, refuse if any address is in the blocklist, and connect to the address
+they checked; IPv4-mapped IPv6 addresses are checked as their IPv4 address. Redirects are not
+followed, and timeouts and a size cap are set explicitly because the two clients' defaults differ.
+The `Content-Type` check is only an early exit: the import endpoint stores the bytes through the
+same byte allowlist (`kind()`) and generated name as an upload ([Path traversal and
+uploads](path-traversal-and-uploads.md)), so an `image/svg+xml` answer is refused there. Python,
+httpx 0.29.0:
 
 ```python
 import socket

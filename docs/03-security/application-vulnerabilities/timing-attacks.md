@@ -71,12 +71,13 @@ nanoseconds per call (10th–90th percentile in the logs):
 | 4,096 characters: `==` on `str`, `===` | 43.0 / 79.5 | 8.1 / 137.9 |
 | 4,096: `compare_digest`, `timingSafeEqual` | 2052.1 / 2052.5 | 2181.7 / 2181.1 |
 
-At 64 characters, `str ==` and `===` showed no difference and their percentile ranges overlapped;
-`bytes ==` differed by 1.7 ns with ranges that did not overlap. Over 127.0.0.1, a server compared an
-`X-API-Key` header with a 64-character key; a client sent 20,000 requests per guess, shuffled, on one
-keep-alive connection, after about 1,000 warm-ups. Medians were 396–408 µs per request for FastAPI
-and 110–115 µs for Express. Difference of medians, last-wrong minus first-wrong, in three runs; an
-asterisk marks a bootstrap 95% interval (1,000 resamples) that excluded zero:
+At 64 characters, the medians differed by 0.3 ns for `str ==` and 0.0 ns for `===`, with overlapping
+percentile ranges: too small to distinguish here; `bytes ==` differed by 1.7 ns with ranges that did
+not overlap. Over 127.0.0.1, a server compared an `X-API-Key` header with a 64-character key; a
+client sent 20,000 requests per guess, shuffled, on one keep-alive connection, after about 1,000
+warm-ups. Medians were 396–408 µs per request for FastAPI and 110–115 µs for Express. Difference of
+medians, last-wrong minus first-wrong, in three runs; an asterisk marks a bootstrap 95% interval
+(1,000 resamples) that excluded zero:
 
 | Server compares with | FastAPI 0.168.3, uvicorn 0.58.0 (µs) | Express 5.3.0 (µs) |
 |---|---|---|

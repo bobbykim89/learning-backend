@@ -21,10 +21,9 @@ the header would give it nothing to attach. An API that also accepts a session c
 `localhost` acts as a top-level domain, so `shop.localhost` is the registrable domain ([Cookie
 security](../authentication/cookie-security.md)). The API runs at `http://api.shop.localhost` (FastAPI
 on 8001, Express on 8002), the front end that calls it with cookies at `http://www.shop.localhost:8000`,
-the attacker at `http://evil.localhost:8000`; `blog.shop.localhost` is a sibling host the shop does
-not run, such as a hosted blog. Relations observed in headless Chromium 159.0.8154.6 (the
-`Sec-Fetch-Site` sent, and whether a `SameSite=Strict` cookie for the API's host went), not taken
-from the rules:
+the attacker at `http://evil.localhost:8000`; `blog.shop.localhost` is a sibling host the shop does not
+run, such as a hosted blog. Relations observed in headless Chromium 159.0.8154.6 (the `Sec-Fetch-Site`
+sent, and whether a `SameSite=Strict` cookie for the API's host went), not taken from the rules:
 
 | Page making the request to the API | Relation | `Sec-Fetch-Site` | `Strict` cookie sent |
 |---|---|---|---|
@@ -172,18 +171,19 @@ app.post("/account/email", (req, res) => {
 
 app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
   const status = err instanceof SyntaxError ? 422 : (err.status ?? 500); // invalid JSON: 422, as FastAPI
-  res.status(status).json({ detail: status === 500 ? "Internal Server Error" : err.message });
+  res.status(status).json({ detail: status === 500 ? "Internal Server Error" : "invalid request body" });
 });
 ```
 
-In Chromium both apps behaved the same: from `blog` and `evil`, forms and preflight-free `fetch`es
-got 403, the JSON `fetch` failed its preflight, a sandboxed iframe's `Origin: null` got 403, and only
-`www` changed the email. Without a browser, 45 requests got the same status from both: 403 for no
-`Origin`, `null`, upper case, a trailing slash, another port or two `Origin` headers; 415 for
-`text/plain`, no type or urlencoded; 422 for a bad email or malformed JSON; 413 past 100 KiB, with a
-length or chunked; 403, unread, for malformed or oversized bodies from `evil`. Only preflight statuses
-differ ([CORS](cors.md)). The Python guard is middleware because a route dependency ran after the
-body was parsed (malformed JSON from `evil`: 422); `FastAPI(max_body_size=…)` would answer 413 first.
+In Chromium both apps behaved the same: from `blog` and `evil`, forms and preflight-free `fetch`es got
+403, the JSON `fetch` failed its preflight, a sandboxed iframe's `Origin: null` got 403, and only `www`
+changed the email. Without a browser, 44 of 46 requests got the same status from both (two logins
+differed only in `Set-Cookie` attribute order): 403 for no `Origin`, `null`, upper case, a trailing
+slash, another port or two `Origin` headers; 415 for `text/plain`, no type or urlencoded; 422 for a bad
+email or malformed JSON; 413 past 100 KiB, with a length or chunked; 403, unread, for malformed or
+oversized bodies from `evil`. Only preflight statuses differ ([CORS](cors.md)). The Python guard is
+middleware because a route dependency ran after the body was parsed (malformed JSON from `evil`: 422);
+`FastAPI(max_body_size=…)` would answer 413 first.
 
 **Login CSRF.** The `SameSite=Lax` cookie in the response to a cross-site top-level form POST was
 stored (not from a cross-site `fetch` or `<img>`), so another site can sign the victim in to the

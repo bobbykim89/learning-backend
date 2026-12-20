@@ -42,15 +42,16 @@ attacks](timing-attacks.md) cover what the list leaves out.
 **API4, Unrestricted Resource Consumption.** "An API is vulnerable if at least one of the following
 limits is missing or set inappropriately": OWASP lists execution timeouts, memory, file descriptors,
 processes, upload size, operations per request, "Number of records per page", and "Third-party service
-providers' spending limit". In the content service: the page size of `GET /articles` (`limit`; [Phase 5
-— Pagination](../../05-api-design/pagination.md)); the cost of its `q` search (an unindexed `strpos`
-reads every row when nothing matches; `statement_timeout` is in [Phase 2 — Long
-transactions](../../02-data/transactions-and-concurrency/long-transactions.md)); the body size
-([CSRF](csrf.md)'s guard caps JSON at 100 KiB); upload size and decompression bombs ([Path traversal
-and uploads](path-traversal-and-uploads.md)); operations per request ([Phase 5 — GraphQL in
-production](../../05-api-design/graphql-in-production.md)); and paid work: each `POST /articles/import`
-costs an outbound fetch and an image conversion. Rate limiting (above) throttles; these limits hold at
-any rate.
+providers' spending limit". In the content service: the page size of `GET /articles` (`limit`; [Phase 5 —
+Pagination](../../05-api-design/pagination.md)); the cost of its `q` search (an unindexed `strpos` reads
+every row when nothing matches; `statement_timeout` is in [Phase 2 — Long
+transactions](../../02-data/transactions-and-concurrency/long-transactions.md)); body and upload size,
+capped per route above the largest valid body in bytes (100 KiB fits [CSRF](csrf.md)'s email change, not
+a 100,000-code-point article `body` from [Mass assignment](mass-assignment.md): 400 KB in UTF-8, 1.2 MB
+`\u`-escaped), and decompression bombs ([Path traversal and uploads](path-traversal-and-uploads.md));
+operations per request ([Phase 5 — GraphQL in production](../../05-api-design/graphql-in-production.md));
+and paid work: each `POST /articles/import` costs an outbound fetch and an image conversion. Rate
+limiting (above) throttles; these limits hold at any rate.
 
 **API6, Unrestricted Access to Sensitive Business Flows.** A flow that is correct when used by people
 and harmful when automated: "buying a ticket, or posting a comment … without compensating for how the
@@ -91,16 +92,15 @@ production data only on hosts treated as production, and a test that fails when 
 the inventory does not list. OWASP also says "Make API documentation available only to those authorized
 to use the API"; FastAPI serves `/docs` and `/openapi.json` unless told not to.
 
-**API10, Unsafe Consumption of APIs.** "Developers tend to trust data received from third-party APIs
-more than user input." The checks are the ones applied to a request: TLS, a timeout ([Phase 7 —
+**API10, Unsafe Consumption of APIs.** "Developers tend to trust data received from third-party APIs more
+than user input." The checks are those applied to a request: TLS, a timeout ([Phase 7 —
 Timeouts](../../07-reliability-and-operations/timeouts-and-deadlines.md)), a size cap, a parse into a
 strict type, and no blind redirects. OWASP's second scenario is a provider answering
-`308 Permanent Redirect` to the attacker, and the client re-sending the user's data. Observed against a
-local fake provider whose 308 pointed at a local sink: httpx 0.29.0 by default returned the 308 and
-sent nothing on; with `follow_redirects=True`, and Node's `fetch` by default, the `POST` body arrived
-at the sink. Data from the provider then goes on as untrusted input: parameters in SQL
-([Injection](injection.md)'s second-order case), escaping in HTML, and the [SSRF](ssrf.md) checks for
-any URL it contains.
+`308 Permanent Redirect` to the attacker, and the client re-sending the user's data. Against a local fake
+provider whose 308 pointed at a local sink: httpx 0.29.0 by default returned the 308 and sent nothing on;
+with `follow_redirects=True`, and Node's `fetch` by default, the `POST` body arrived at the sink. Data
+from the provider then goes on as untrusted input: parameters in SQL ([Injection](injection.md)'s
+second-order case), escaping in HTML, and the [SSRF](ssrf.md) checks for any URL it contains.
 
 ## Why it exists (what came before)
 
@@ -204,7 +204,7 @@ TypeScript (pg 8.23.1, `fetch` in Node 24.24.0, Zod 4.6.7, Express 5.3.0):
 
 ```typescript
 import { randomBytes } from "node:crypto";
-import type { ErrorRequestHandler, Express } from "express";
+import type { ErrorRequestHandler, Express, RequestHandler } from "express";
 import type pg from "pg";
 import { z } from "zod";
 
@@ -260,7 +260,8 @@ export function harden(app: Express) {
     if (status === 500) console.error(`unhandled error ${errorId}`, err);
     res.status(status).json({ error: status === 500 ? "internal" : invalid ? "invalid input" : "bad request", id: errorId });
   };
-  app.use(unexpected);
+  const notFound: RequestHandler = (_req, res) => void res.status(404).json({ detail: "Not Found" }); // as FastAPI
+  app.use(notFound, unexpected);
 }
 
 type Layer = { rawPath: unknown; name: string; handle: { stack?: Layer[] };
@@ -291,15 +292,15 @@ ON CONFLICT DO NOTHING;
 Observed, the same in both runtimes unless one is named:
 
 - **API4.** `limit` 1, 100 or absent returned that many rows (20 by default); `101`, `0`, `01`, `1e2`,
-  `-1`, `" 1"`, `"1 "`, `"100\n"`, `abc`, empty and Arabic-Indic `١٠` were 422; so were 201 characters
-  or 201 emoji in `q`. With 400,000 published rows, a search for a word in every row returned 20 rows;
-  a word in none took 3.53 s without the timeout and was cancelled at 0.50 s with it (SQLSTATE 57014),
-  and the connection stayed usable. A 200-character `q` hit the same timeout, as did tenant 2's
-  one-match search on a just-started database (cold cache). With psycopg's default `autocommit=False`,
-  the cancelled connection failed every statement (`InFailedSqlTransaction`) until a rollback, and an
-  uncommitted charge held the row lock (a second charge hit `lock_timeout`). Sixty sequential imports:
-  50 charged, 10 refused; 100 at once from 20 workers: exactly 50 admitted, because the count is
-  incremented and read in one statement.
+  `-1`, `" 1"`, `"1 "`, `"100\n"`, `abc`, empty and Arabic-Indic `١٠` were 422; so were 201 characters or
+  201 emoji in `q`. With 400,000 published rows, a search for a word in every row returned 20 rows; a
+  word in none took 3.53 s without the timeout and was cancelled at 0.50 s with it (SQLSTATE 57014), and
+  the connection stayed usable. A 200-character `q` hit the same timeout; so did tenant 2's one-match
+  search, once, in Python on a just-started database (cause not established; the rerun and Node returned
+  the row). With psycopg's default `autocommit=False`, the cancelled connection failed every statement
+  (`InFailedSqlTransaction`) until a rollback, and an uncommitted charge held the row lock (a second
+  charge hit `lock_timeout`). Sixty sequential imports: 50 charged, 10 refused; 100 at once from 20
+  workers: exactly 50 admitted, because the count is incremented and read in one statement.
 - **API6.** One established reader reading article 2 five times: counted once. Two hundred verified
   accounts created that day: none counted. An unverified account, the author, a co-author, a draft,
   another tenant's article and an unknown reader: none.
@@ -342,11 +343,10 @@ Running cost: a test per limit; thresholds and someone watching the counts; an o
 
 ## Open questions / to verify
 
-Checked (Python 3.14.8, Node 24.24.0, mypy 2.5.0 and TypeScript 7.1.2 `--strict`, versions as named
-above, PostgreSQL 18.7): every observed result above, against local servers and a fake provider. Read
-2026-12-19: OWASP API Security Top 10 2023 (list, release notes, risks section, API2, API4, API6, API8,
-API9, API10, all quoted), the 2019 list, and the OWASP Error Handling Cheat Sheet (source commit
-2026-11-10).
+Checked (Python 3.14.8, Node 24.24.0, mypy 2.5.0 and TypeScript 7.1.2 `--strict`, versions above,
+PostgreSQL 18.7): every observed result above, against local servers and a fake provider. Read
+2026-12-19: OWASP API Security Top 10 2023 (list, release notes, risks section, and API2, 4, 6, 8, 9 and
+10, quoted), the 2019 list, and the OWASP Error Handling Cheat Sheet (commit 2026-11-10).
 
 Not checked:
 

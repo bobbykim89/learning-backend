@@ -180,7 +180,7 @@ app.get("/reviews", (_req, res) => void res.json({ reviews }));
 
 app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
   const status = err instanceof SyntaxError ? 422 : (err.status ?? 500); // invalid JSON: 422, as FastAPI
-  res.status(status).json({ detail: status === 500 ? "Internal Server Error" : err.message });
+  res.status(status).json({ detail: status === 500 ? "Internal Server Error" : "invalid request body" });
 });
 ```
 
@@ -331,8 +331,8 @@ commit 2026-12-09). Not checked:
   Chromium-only.
 - Whether `nosniff` changes `<img>` loading for a non-image type (Fetch §3.6.1 says images are not
   considered).
-- Whether Express's default error handler hides the stack with `NODE_ENV=production`, and whether
-  Starlette's `Jinja2Templates` turns autoescape on (both from memory).
+- Whether Starlette's `Jinja2Templates` turns autoescape on (from memory). Express 5.3.0 hiding the
+  stack under `NODE_ENV=production` was observed in [OWASP API Top 10](owasp-api-top-10.md)'s API8.
 - Mutation XSS against nh3 and sanitize-html beyond the payloads above; their parsers.
 - Trusted Types and CSP: [Security headers](../data-protection-and-operations/security-headers.md).
 - The separate-site defence for uploads was not exercised.

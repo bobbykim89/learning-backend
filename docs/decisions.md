@@ -65,7 +65,7 @@ Start here when you are facing a decision rather than studying a topic. Each ent
 - **Does this API need CSRF protection?** — [CSRF](03-security/application-vulnerabilities/csrf.md), [Cookie security](03-security/authentication/cookie-security.md), [CORS](03-security/application-vulnerabilities/cors.md)
 - **What CORS policy does this API need?** — [CORS](03-security/application-vulnerabilities/cors.md), [CSRF](03-security/application-vulnerabilities/csrf.md)
 - **How is a server-side fetch of a user-supplied URL made safe?** — [SSRF](03-security/application-vulnerabilities/ssrf.md), [Webhooks you send](05-api-design/sending-webhooks.md), [Networking](08-infrastructure-and-delivery/cloud-networking.md)
-- **How are user files accepted and stored safely?** — [Path traversal, ZIP slip, unrestricted file upload](03-security/application-vulnerabilities/path-traversal-and-uploads.md), [File handling](05-api-design/file-uploads-and-downloads.md)
+- **How are user files accepted and stored safely?** — [Path traversal, ZIP slip, unrestricted file upload](03-security/application-vulnerabilities/path-traversal-and-uploads.md), [File handling](05-api-design/file-uploads-and-downloads.md), [XSS from the backend's perspective](03-security/application-vulnerabilities/xss-backend-perspective.md)
 
 ## Concurrency and runtimes
 

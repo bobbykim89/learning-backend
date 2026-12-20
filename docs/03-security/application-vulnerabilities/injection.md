@@ -52,9 +52,11 @@ persists wherever code still reaches for the string form.
 
 ## Smallest example
 
-The content service's search (`GET /articles?q=<text>`), a draft preview link that carries a
-token in a JSON body, a thumbnail size, a notice built from an article title, and an author lookup
-in the company directory. Python, against PostgreSQL 18.7, MongoDB 9.0.8 and OpenLDAP 2.4.57:
+The content service's search (`GET /articles?q=<text>`), a draft preview link that carries a token
+in a JSON body, a thumbnail size, a notice built from an article title, and an author lookup in the
+company directory. The thumbnail's `src` and `dst` are paths the server generated, as [Path
+traversal and uploads](path-traversal-and-uploads.md) names stored files, never request values.
+Python, against PostgreSQL 18.7, MongoDB 9.0.8 and OpenLDAP 2.4.57:
 
 ```python
 import subprocess
@@ -100,8 +102,8 @@ def find_author(ldap: Connection, uid: str) -> list[str]:
 ```
 
 TypeScript. Node has no maintained default LDAP client: `ldapjs` is marked decommissioned on npm,
-so this uses `ldapts`, whose filter objects escape their values. Nunjucks needs `autoescape` set,
-as Jinja2 does:
+so this uses `ldapts`, whose filter objects escape their values. Nunjucks 3.2.4 escapes by default;
+`autoescape: true` is set explicitly so both runtimes say it, because Jinja2's default is off:
 
 ```typescript
 import { execFile } from "node:child_process";

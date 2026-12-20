@@ -177,7 +177,7 @@ function kind(data: Buffer): string | undefined {
 
 export const app = express();
 
-app.post("/articles/:articleId/attachments", express.raw({ type: () => true, limit: MAX_UPLOAD }), async (req, res) => {
+app.post("/articles/:articleId/attachments", express.raw({ type: () => true, limit: MAX_UPLOAD, inflate: false }), async (req, res) => {
   const body: Buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   const ext = kind(body);
   if (ext === undefined) return void res.status(415).json({ detail: "only PNG, JPEG or PDF" });
@@ -197,12 +197,15 @@ app.get("/attachments/:name", async (req, res) => {
 });
 ```
 
-Both servers gave the same status codes (the 413 and 404 bodies differ). 201 for a PNG, a PDF,
-and a PNG followed by `<script>`, which is a PNG by its first bytes and came back as `image/png`, as
-an attachment, with `nosniff`. 415 for HTML, SVG, an empty body and every ZIP, the bomb and the slip
-archive below included; 413 for 11 MB. Downloads returned the file with the three headers for a
-generated name, and 404 for a valid-looking name that was a symlink out of the store (`O_NOFOLLOW`),
-`..%2f..%2foutside%2fsecret.png`, the name in upper case or plus `%0a`, `%2e%2e`, and a missing name.
+Both servers gave the same status codes (the 413, 404 and encoded-body 415 bodies differ). 201 for a
+PNG, a PDF, and a PNG followed by `<script>`, which is a PNG by its first bytes and came back as
+`image/png`, as an attachment, with `nosniff`. 415 for HTML, SVG, an empty body and every ZIP, the
+bomb and the slip archive below included, and a gzip- or deflate-encoded PNG (Express 5.3.0 inflates
+by default, and then stored it: hence `inflate: false`; FastAPI's handler sees the raw bytes); 413
+for 11 MB. Downloads returned the file with the three headers for a generated name, and 404 for a
+valid-looking name that was a symlink out of the store (`O_NOFOLLOW`),
+`..%2f..%2foutside%2fsecret.png`, the name in upper case or plus `%0a`, `%2e%2e`, and a missing
+name.
 
 Archives, where they must be accepted. Python 3.14.8's `zipfile.extractall` wrote the slip
 members `../../evil.png`, `/abs.png` and `..\win.png` inside the destination, stripping `/` and `..`.

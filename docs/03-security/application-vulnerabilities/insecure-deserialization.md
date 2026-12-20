@@ -274,8 +274,9 @@ named. Use `Map` or null-prototype objects for dictionaries keyed by user input.
   relies on the type.
 - **Query parsers that build objects.** With Express 5.3.0's `"extended"` parser (qs 6.17.2),
   `?a[__proto__][x]=1` was dropped, but `?a[constructor][prototype][x]=1` became a nested plain
-  object, which a merge like the Find the bug's then walks. The default `"simple"` parser kept it as
-  one flat key.
+  object, which a merge like the Find the bug's then walks. Express 5's default `"simple"` parser kept
+  it as one flat key; Express 4.22.3 defaults to `"extended"` (qs 6.16.3), and the same query arrived
+  nested there with no setting changed.
 - **Deep-merge and deep-`set` helpers in dependencies**, which carry the same flaw outside your code.
 - **Cost:** a schema per input that is merged, and a review rule for the code-running loaders.
 
@@ -286,7 +287,7 @@ Checked in this session (Python 3.14.8, mypy 2.5.0 `--strict`; Node 24.24.0, Typ
 
 - Both import functions and both patch functions with the same inputs; every row of the loader
   table; the pickle, signed-pickle and replay runs; the naive merge, the null-prototype and `Map`
-  variants; freezing and its cost; `--disable-proto`; both query parsers.
+  variants; freezing and its cost; `--disable-proto`; both query parsers; Express 4.22.3's default.
 - The Find the bug, its fix and the variants listed, against a local Express server.
 - Read 2026-12-19: OWASP Deserialization Cheat Sheet (pickle, PyYAML, signing, quoted); OWASP
   Prototype Pollution Prevention Cheat Sheet; CWE-1321 title.
@@ -299,6 +300,8 @@ Not checked:
 - Billion-laughs alias expansion: js-yaml 5.6.1 documents `maxAliases` (default unlimited); neither
   library's behaviour under it was measured.
 - CWE-502's entry was not re-read.
+- Which Express 4 releases default to `"extended"`: only 4.22.3 was run, and Express's 4-to-5
+  migration guide was not re-read.
 
 ## Sources
 
