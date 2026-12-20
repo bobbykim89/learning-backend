@@ -190,7 +190,7 @@ automatable: "Fix on system upgrade". This topic's own windows, for a team that 
 | Reachable, an attacker gains control of the service or its data | 7 days | normal release, first in line |
 | Reachable, partial impact (one feature, denial of service) | 30 days | normal release |
 | In the KEV or exploited, but not reachable | 30 days | normal release |
-| Not reachable and not exploited, or dev-only | next scheduled upgrade, at most 90 days | update bot |
+| Not reachable and not exploited, dev-only included | next scheduled upgrade, at most 90 days | update bot |
 
 Within a window, CVSS-BTE sets the order and EPSS breaks ties. A public proof of concept is not
 exploitation: it moves a finding to the front of its window, not into the first row.
@@ -284,7 +284,7 @@ disclosure process". A disclosure programme (contact, policy, safe harbour, repl
 Recommendation, given those cases: a `security.txt` and a policy with safe harbour before any bounty.
 Nightly matching with deduplication and an owner per finding. Windows set by KEV status, reachability
 and impact, with CVSS-BTE inside a window and EPSS as a tie-break. Auto-merge patch updates after a
-cooldown when tests pass; review majors, new dependencies and new install scripts.
+cooldown when tests pass; review minor and major versions, new dependencies and new install scripts.
 
 ### What would change the answer
 

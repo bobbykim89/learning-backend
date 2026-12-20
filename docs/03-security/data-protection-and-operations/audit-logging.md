@@ -16,12 +16,13 @@ operational log is for running the service and may be sampled or dropped
 ([Phase 7 — Structured logging, correlation/request IDs, log levels, sampling, cost control](../../07-reliability-and-operations/logging-in-production.md));
 a history table keeps versions of data ([Phase 2 — Audit trails, history tables, temporal/bitemporal data](../../02-data/modeling-patterns/audit-trails-and-temporal-data.md)).
 
-**What to record:** every state-changing request, allowed or denied; failed and throttled sign-ins;
-people reading Confidential data (support opening a user's address); changes to roles, keys and
-retention; and reads of the audit log itself. OWASP's Logging Cheat Sheet (read 2026-12-20): "All
-access to the logs must be recorded and monitored". **What not to record:** secrets, tokens, request
-bodies, email addresses, names or free text. The actor comes from the authenticated principal, never
-from the request body.
+**What to record:** every state-changing request, allowed or denied; failed sign-ins, and the first
+throttled attempt per limit key and window (the counters in
+[Rate limiting](rate-limiting-as-security.md) hold the rest); people reading Confidential data
+(support opening a user's address); changes to roles, keys and retention; and reads of the audit log
+itself. OWASP's Logging Cheat Sheet (read 2026-12-20): "All access to the logs must be recorded and
+monitored". **What not to record:** secrets, tokens, request bodies, email addresses, names or free
+text. The actor comes from the authenticated principal, never from the request body.
 
 **The content service's audit record**, fixed for this section:
 
@@ -227,7 +228,8 @@ audited writes commit one at a time.
 ### Find the bug
 
 A nightly job checks each tenant's chain. `anchor` is the `(id, mac)` an hourly job copied out of the
-database; `start` is the `prev_mac` of the oldest record kept.
+database; `start` is the `prev_mac` of the oldest record kept, which the retention job copies out of
+the database when it deletes older records.
 
 ```python
 import hmac

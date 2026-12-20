@@ -90,7 +90,7 @@ HIT = """INSERT INTO throttle_counters AS c VALUES (%s, date_bin('15 min', now()
   RETURNING attempts, ceil(extract(epoch FROM c.window_start + interval '15 min' - now()))::int"""
 TenantId = Annotated[str, Path(pattern=r"^[1-9][0-9]{0,17}$")]
 app = FastAPI(max_body_size=100 * 1024)
-pool = ConnectionPool(os.environ["DATABASE_URL"], min_size=10, max_size=10, timeout=5, open=True)
+pool = ConnectionPool(os.environ["DATABASE_URL"], min_size=10, max_size=10, timeout=5, open=True)  # host and database only; the credential is Secrets management's
 class Email(BaseModel):  # Pydantic itself refuses a lone surrogate ("string_unicode")
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=3, max_length=254)
@@ -142,7 +142,7 @@ def sign_in(tenant_id: TenantId, body: Annotated[Login, Depends(login_body)], re
     record("session.create", tenant, target if ok else None, target, None if ok else "bad_password", addr)
     if not ok:
         return JSONResponse({"detail": "invalid email or password"}, 401)
-    return Response(status_code=204)  # the session itself: Session cookies vs JWTs
+    return Response(status_code=204)  # write the session (Session cookies vs JWTs) in its audit record's transaction
 if __name__ == "__main__":
     uvicorn.run(app, host=os.environ["LISTEN_HOST"], port=8001, proxy_headers=True, forwarded_allow_ips=TRUSTED_PROXY)
 ```
@@ -169,7 +169,7 @@ const TENANT = /^[1-9][0-9]{0,17}$/;
 const text = (min: number, max: number) => z.string().refine((s) => s.isWellFormed() && [...s].length >= min
   && [...s].length <= max);
 const Login = z.strictObject({ email: text(3, 254), password: text(1, 1024) });
-const pool = new pg.Pool({ connectionString: env("DATABASE_URL"), max: 10, connectionTimeoutMillis: 5000 });
+const pool = new pg.Pool({ connectionString: env("DATABASE_URL"), max: 10, connectionTimeoutMillis: 5000 }); // host and database only; the credential is Secrets management's
 export const app = express();
 app.set("trust proxy", env("TRUSTED_PROXY")); // the reverse proxy's address or subnet; the default trusts none
 app.use(express.json({ type: "application/json", limit: "100kb", verify: (_req, _res, buf, charset) => {
@@ -226,7 +226,7 @@ app.post("/tenants/:tenantId/session", async (req, res) => {
   const ok = await verifyPassword(account, body.data.password);
   await record("session.create", tenant, ok ? target : null, target, ok ? null : "bad_password", addr);
   if (!ok) return void res.status(401).json({ detail: "invalid email or password" });
-  res.status(204).end(); // the session itself: Session cookies vs JWTs
+  res.status(204).end(); // write the session (Session cookies vs JWTs) in its audit record's transaction
 });
 app.use((err: { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
   const status = err.status === 413 ? 413 : err.status !== undefined && err.status < 500 ? 422 : 500;

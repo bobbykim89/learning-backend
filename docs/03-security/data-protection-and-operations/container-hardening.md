@@ -48,7 +48,8 @@ and which allows `unshare --user` (docs-only: no syscall was tested against it).
 **Dangers not run here.** Mounting `/var/run/docker.sock` into a container hands it the Docker API;
 OWASP's Docker Security Cheat Sheet (Rule #1, read 2026-12-20): "Giving someone access to it is
 equivalent to giving unrestricted root access to your host." And `--privileged` "will add ALL Linux
-kernel capabilities to the container" (same cheat sheet, under Rule #3). Neither was run.
+kernel capabilities to the container" (same cheat sheet, under Rule #3); it also lifts the seccomp
+and AppArmor profiles and exposes host devices (Docker's run reference, docs-only). Neither was run.
 
 ## Why it exists (what came before)
 
@@ -61,9 +62,7 @@ ask for.
 
 ## Smallest example
 
-The Python service. Dependencies are installed as root, into the system `site-packages`; the code is
-copied in, owned by root; only then does the image switch to an unprivileged user. The base image is
-pinned by digest:
+The Python service, with the base image pinned by digest:
 
 ```dockerfile
 FROM python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de
@@ -130,7 +129,7 @@ securityContext:
   allowPrivilegeEscalation: false   # the no_new_privs flag
   capabilities: { drop: ["ALL"] }
   seccompProfile: { type: RuntimeDefault }
-resources: { limits: { memory: 256Mi } }
+resources: { limits: { memory: 256Mi } }   # no PID limit here: set per node (docs-only)
 volumeMounts: [{ name: tmp, mountPath: /tmp }]   # volume: emptyDir with medium: Memory, sizeLimit: 64Mi
 ```
 

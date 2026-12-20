@@ -87,11 +87,11 @@ The architecture is [Phase 10 — Multi-region](../../10-scaling/multi-region.md
 ## Why it exists (what came before)
 
 GDPR repealed Directive 95/46/EC (Art. 94(1)), which each member state had implemented in its own
-law; as a regulation it applies directly ("binding in its entirety and directly applicable",
-Art. 99). The CCPA (2018) was the first broad US state privacy law; the CPRA, a 2020 ballot measure,
-amended it and created the agency whose text is read here (this history is from memory, not the texts). SOC 2
-grew from auditors' reports on service organisations, which customers asked for instead of auditing
-each vendor themselves.
+law; as a regulation it applies directly ("binding in its entirety and directly applicable", the
+closing formula after Art. 99). The CCPA (2018) was the first broad US state privacy law; the CPRA, a
+2020 ballot measure, amended it and created the agency whose text is read here (this history is from
+memory, not the texts). SOC 2 grew from auditors' reports on service organisations, which customers
+asked for instead of auditing each vendor themselves.
 
 ## Smallest example
 
@@ -181,8 +181,9 @@ export async function eraseUser(db: pg.ClientBase, key: Buffer, userId: bigint, 
 }
 ```
 
-`erasures (user_id bigint PRIMARY KEY, erased_at timestamptz)` is the "confidential record of
-deletion requests" §1798.105(c)(2) allows; it holds an internal ID, no contact detail.
+`erasures (user_id bigint PRIMARY KEY, erased_at timestamptz NOT NULL DEFAULT now())` is the
+"confidential record of deletion requests" §1798.105(c)(2) allows; it holds an internal ID, no
+contact detail.
 
 **Erasure while the user keeps writing (`RACE`).** PostgreSQL 18.7 and Vault 2.2.2, user 2 with an
 encrypted address. Three writers ran for a second before and after the job: one publishing articles
@@ -190,11 +191,13 @@ as user 2 with an audit record, one changing their address (`load_cipher`, seal,
 if no row), one adding data key versions with Task 1's `new_data_key` in transactions of its own. The
 job, in either runtime, ended with no `users` row, no `audit_actors` row, no article with
 `author_id = 2`, no `coauthors` row for user 2 (the two co-authored articles kept), one `erasures`
-row, and the audit chain verifying; the user's records (223 in the Python run) were still there
+row, and the audit chain verifying; the user's records (236 in the Python run) were still there
 under their `actor_ref`, its mapping row gone. After the commit, publishes failed with `23503`
-(foreign key) and address changes found no data key or no row. But the key writer, which touches no
-row the job locks, left 69 new `user_data_keys` rows for user 2 in each run. With that writer taking
-`SELECT 1 FROM users WHERE id = $1 FOR KEY SHARE` first and stopping when it got nothing: 0 left.
+(foreign key) and address changes found no data key or no row. The key writer touches no row the job
+locks: with the foreign key on `user_data_keys` dropped, it left 69 new rows for user 2 in each run.
+With the foreign key, checked at commit, 0 were left: 78 of its commits in the Python run and 79 in
+the Node run failed with `23503`, none of its inserts. With the foreign key dropped and that writer
+taking `SELECT 1 FROM users WHERE id = $1 FOR KEY SHARE` first, stopping when it got nothing: 0 left.
 User 4, who never signed in and has no `audit_actors` row, was erased the same way, its record's
 target `unknown`; an ID with no user raised. Every writer to a store keyed by user needs a foreign key
 to `users` or that lock, or the erasure's lock protects nothing there.
@@ -244,14 +247,15 @@ database serves traffic.
   first, or re-apply the erasure list after every restore, and say so in the records of processing.
   If no, deleting from the primary and waiting for backups to expire may be enough.
 - **Do other users' records depend on the person's rows** (articles, comments, shared documents)? If
-  yes, anonymize the reference and keep the content. If no, delete the rows.
+  yes, remove the reference and keep the content. If no, delete the rows.
 
 ## Failure modes & operational cost
 
 - **A store missing from the inventory:** a new cache, an analytics export, a processor added without
   a deletion path.
 - **A restore that brings people back:** the live erasure list not re-applied.
-- **A writer outside the lock** recreating rows after the erasure, as the key writer did.
+- **A writer outside the lock** recreating rows after the erasure, as a key writer without the
+  foreign key did.
 - **Erasure by an attacker:** a hijacked account or a forged request deletes a real person's data.
 - **Cost:** an inventory kept current, a job per store, a restore runbook step, request handling within
   deadlines, and evidence for each.

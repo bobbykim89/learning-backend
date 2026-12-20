@@ -45,7 +45,8 @@ CREATE TABLE users (
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, email_lookup));
 CREATE TABLE user_data_keys (       -- each user's data keys, wrapped by content-kek
-  user_id bigint NOT NULL, version integer NOT NULL, wrapped_key text NOT NULL,
+  user_id bigint NOT NULL REFERENCES users DEFERRABLE INITIALLY DEFERRED,  -- checked at commit: a user's first key row precedes its users row
+  version integer NOT NULL, wrapped_key text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (user_id, version));
 ```
 
@@ -248,6 +249,8 @@ WHERE id = $2 AND email_ciphertext = $3; -- the bytes that were decrypted; 0 row
 
 Without the `AND`, a backfill that read the address before the user changed it wrote the old one back,
 with `email_lookup` still on the new one; with it, 0 rows were updated and the change survived.
+Delete an old data-key version only after a scan finds no field sealed under it and every process
+caching the user's keys has reloaded them (this topic's rule, not run here).
 
 **Crypto-shredding.** Deleting user 2's key rows made `load_cipher` raise `LookupError`, ciphertext in
 place. Restoring the rows from an earlier backup made the address readable again: keys in the same

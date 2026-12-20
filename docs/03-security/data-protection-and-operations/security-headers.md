@@ -14,7 +14,7 @@ an attacker calling the API), so they add to server-side controls and never repl
 
 | Header and value | Stops | Does not stop |
 |---|---|---|
-| `Content-Security-Policy` on pages: `script-src 'nonce-…' 'strict-dynamic'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` | injected markup running as script, a `<base>` re-pointing relative URLs, plugin content, framing | an injection that knows the nonce; a script the page itself loads from a compromised source; injected markup that needs no script |
+| `Content-Security-Policy` on pages: `default-src 'self'; script-src 'nonce-…' 'strict-dynamic'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'` | injected markup running as script, a `<base>` re-pointing relative URLs, plugin content, framing | an injection that knows the nonce; a script the page itself loads from a compromised source; injected markup that needs no script |
 | `Content-Security-Policy` on JSON: `default-src 'none'; frame-ancestors 'none'` | a JSON response opened as a page loading anything, or being framed | anything outside the browser |
 | `Strict-Transport-Security: max-age=31536000; includeSubDomains`, over HTTPS only | later visits being downgraded to HTTP (SSL stripping); cookies injected over HTTP on covered names | the first visit; any host the header does not cover |
 | `X-Frame-Options: DENY` | framing, in browsers without `frame-ancestors` | nothing where `frame-ancestors` is enforced: it overrides this header |
@@ -167,12 +167,13 @@ spacing and the type of Python's 500 body. An 18-byte nonce is 144 bits; CSP3 §
 A route may set its own value (Python adds only what is missing; helmet runs before the route).
 
 **Where the middleware sits decides what it covers.** On FastAPI 0.168.3 and Starlette 1.11.2, a
-header set in `@app.middleware("http")` was missing from the 500 for an unhandled exception; the
-ASGI wrapper above covered it. Neither app covered what the server rejected before the app ran: a
-malformed request line got a bare 400 from Uvicorn 0.58.0 and Node 24.24.0, oversized headers a
-bare 400 and 431. Routing must agree with the path test: `/%61pi/me` got JSON under the JSON policy
-from FastAPI, a 404 from Express 5.3.0; with Express's `case sensitive routing` at its default,
-`/API/me` got JSON under the page policy.
+header set in `@app.middleware("http")` was missing from the 500 for an unhandled exception, as with
+[XSS from the backend's perspective](../application-vulnerabilities/xss-backend-perspective.md)'s
+`nosniff` middleware; the ASGI wrapper above covered both. Neither app covered what the server
+rejected before the app ran: a malformed request line got a bare 400 from Uvicorn 0.58.0 and Node
+24.24.0, oversized headers a bare 400 and 431. Routing must agree with the path test: `/%61pi/me` got
+JSON under the JSON policy from FastAPI, a 404 from Express 5.3.0; with Express's
+`case sensitive routing` at its default, `/API/me` got JSON under the page policy.
 
 In headless Chromium 159.0.8154.6, pages on `www.shop.localhost:8001` (Python) and `:8002`
 (Express), attacker on `evil.localhost:8000` (cross-site), and a harness-only route echoing `q`
@@ -241,7 +242,7 @@ An admin section, mounted before the 404 handler, builds its page headers in a f
 the option set from the module above:
 
 ```typescript
-export function pageSecurity(): RequestHandler[] {
+export function pageSecurity(): express.RequestHandler[] {
   const nonce = randomBytes(18).toString("base64url");
   const fromLocals = (_req: IncomingMessage, res: ServerResponse) => `'nonce-${(res as Response).locals.nonce}'`;
   return [
