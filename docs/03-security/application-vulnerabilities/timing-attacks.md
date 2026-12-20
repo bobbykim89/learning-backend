@@ -236,8 +236,9 @@ both sides needs no format, but a wrong-format input is then only "wrong", not "
 two digests cost a hash each.
 
 **Random delays.** Adding noise raises the samples needed and does not remove the signal: in the runs
-above, a difference 50 to 100 times smaller than the 10th–90th percentile spread was still found. It also slows every
-honest request.
+above, the loop's difference was 36 to 61 times smaller than the 10th–90th percentile spread on
+FastAPI and 52 to 176 times smaller on Express, and was still found. It also slows every honest
+request.
 
 ## Failure modes & operational cost
 

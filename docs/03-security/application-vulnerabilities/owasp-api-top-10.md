@@ -13,8 +13,7 @@ forward-looking awareness document", and its section on risks says: "Since this 
 data-driven, prevalence results from a consensus among the team members." It is a checklist of
 classes to look for, ranked by judgement, not a standard to comply with or a measured frequency.
 
-Each category here gets an example from the content service. Where another topic owns the category,
-this is one or two lines and a link; the five that no other topic owns get the depth.
+Each category gets a content-service example; owned categories get a link, the other five the depth.
 
 | Category (2023) | Content-service example | Covered in |
 |---|---|---|
@@ -29,12 +28,12 @@ this is one or two lines and a link; the five that no other topic owns get the d
 | API9 Improper Inventory Management | `/v1/articles/:id` still served without the new checks | here |
 | API10 Unsafe Consumption of APIs | a translation provider's redirect or response trusted | here |
 
-**API2** includes "Permits credential stuffing" and "Accepts unsigned/weakly signed JWT tokens
-(`{"alg":"none"}`)". Part A owns it: [Password storage](../authentication/password-storage.md), [JWTs
-correctly](../authentication/jwt-correctly.md), [Account lifecycle
-security](../authentication/account-lifecycle-security.md), [MFA](../authentication/mfa-and-passkeys.md),
-[Service-to-service auth](../authorization/service-to-service-auth.md), and for stuffing, [Rate limiting and
-abuse prevention](../data-protection-and-operations/rate-limiting-as-security.md).
+**API2** includes "Permits credential stuffing"; Part A owns it: [Password
+storage](../authentication/password-storage.md), [JWTs](../authentication/jwt-correctly.md), [Account
+lifecycle](../authentication/account-lifecycle-security.md),
+[MFA](../authentication/mfa-and-passkeys.md), [Service-to-service
+auth](../authorization/service-to-service-auth.md), and against stuffing, [Rate
+limiting](../data-protection-and-operations/rate-limiting-as-security.md).
 
 The 2023 list has no injection category (the 2019 list's API8 was Injection); APIs still have it, and
 [Injection](injection.md), [Insecure deserialization](insecure-deserialization.md) and [Timing
@@ -43,25 +42,23 @@ attacks](timing-attacks.md) cover what the list leaves out.
 **API4, Unrestricted Resource Consumption.** "An API is vulnerable if at least one of the following
 limits is missing or set inappropriately": OWASP lists execution timeouts, memory, file descriptors,
 processes, upload size, operations per request, "Number of records per page", and "Third-party service
-providers' spending limit". In the content service: the page size of `GET /articles` (`limit`;
-[Phase 5 — Pagination](../../05-api-design/pagination.md)); the cost of its `q` search (an unindexed
-`strpos` reads every row when nothing matches; `statement_timeout` is in [Phase 2 — Long
+providers' spending limit". In the content service: the page size of `GET /articles` (`limit`; [Phase 5
+— Pagination](../../05-api-design/pagination.md)); the cost of its `q` search (an unindexed `strpos`
+reads every row when nothing matches; `statement_timeout` is in [Phase 2 — Long
 transactions](../../02-data/transactions-and-concurrency/long-transactions.md)); the body size
 ([CSRF](csrf.md)'s guard caps JSON at 100 KiB); upload size and decompression bombs ([Path traversal
 and uploads](path-traversal-and-uploads.md)); operations per request ([Phase 5 — GraphQL in
 production](../../05-api-design/graphql-in-production.md)); and paid work: each `POST /articles/import`
-costs an outbound fetch and an image conversion. Throttling per client is [Rate limiting and abuse
-prevention](../data-protection-and-operations/rate-limiting-as-security.md); the limits below hold
-whatever the request rate.
+costs an outbound fetch and an image conversion. Rate limiting (above) throttles; these limits hold at
+any rate.
 
 **API6, Unrestricted Access to Sensitive Business Flows.** A flow that is correct when used by people
 and harmful when automated: "buying a ticket, or posting a comment … without compensating for how the
 functionality could harm the business if used excessively in an automated manner. This doesn't
 necessarily come from implementation bugs." In the content service, authors are paid per distinct
-reader. A script that creates accounts and reads articles turns that into money. The defence is a
-business rule about *which* reads count (not the author's, not a co-author's, one per account, only
-from verified accounts older than 30 days), plus OWASP's engineering layer: "Device fingerprinting",
-"Human detection", "Non-human patterns".
+reader. The defence is a business rule about *which* reads count (not the author's, not a co-author's,
+one per account, only from verified accounts older than 30 days), plus OWASP's engineering layer:
+"Device fingerprinting", "Human detection", "Non-human patterns".
 
 **API8, Security Misconfiguration** beyond CORS and headers: "Error messages include stack traces, or
 expose other sensitive information", "Unnecessary features are enabled", "Transport Layer Security
@@ -79,8 +76,10 @@ observed with a route that throws an error whose message holds a (fake) connecti
 | Express, `NODE_ENV=production` | `Internal Server Error`, HTML; `X-Powered-By: Express` | 404, 404 |
 | Both, hardened as below | `{"error": "internal", "id": …}`, no `X-Powered-By` | 404, 404 |
 
-Malformed JSON sent to Express with `NODE_ENV` unset got a 400 HTML page with the parser's stack and
-`node_modules` paths; with the hardened handler it got `{"error": "bad request", …}`.
+Client errors, hardened as below, got the same answer in both runtimes and echoed nothing: malformed
+JSON 400 `{"error": "bad request", "id": …}`; a wrong type or unknown field in the body, or a `limit`
+failing `search`'s check, 422 `{"error": "invalid input", "id": …}`. Unhardened, FastAPI's 422 for that
+body listed each field's `"input"`, echoing what was sent; Express sent HTML stack traces.
 
 **API9, Improper Inventory Management.** Not knowing what is deployed: "There is no retirement plan for
 each API version", "The host's inventory is missing or outdated". OWASP's first scenario is a beta host
@@ -88,17 +87,16 @@ running the same API without the rate limit that guarded production. In the cont
 routes kept for one partner after `/v2` added the tenant check, a staging host with a copy of
 production data, a debug route. The defence is an inventory of hosts and versions with owners and
 retirement dates ([Phase 5 — Versioning](../../05-api-design/api-versioning.md) covers deprecation),
-production data only on hosts treated as production, and a test that fails when the code serves a
-route the inventory does not list. OWASP also says "Make API documentation available only to those
-authorized to use the API"; FastAPI serves `/docs` and `/openapi.json` unless told not to. Hiding the
-schema removes a map, not the API: the inventory matters more.
+production data only on hosts treated as production, and a test that fails when the code serves a route
+the inventory does not list. OWASP also says "Make API documentation available only to those authorized
+to use the API"; FastAPI serves `/docs` and `/openapi.json` unless told not to.
 
 **API10, Unsafe Consumption of APIs.** "Developers tend to trust data received from third-party APIs
 more than user input." The checks are the ones applied to a request: TLS, a timeout ([Phase 7 —
 Timeouts](../../07-reliability-and-operations/timeouts-and-deadlines.md)), a size cap, a parse into a
 strict type, and no blind redirects. OWASP's second scenario is a provider answering
-`308 Permanent Redirect` to the attacker, and the client re-sending the user's data. Observed against
-a local fake provider whose 308 pointed at a local sink: httpx 0.29.0 by default returned the 308 and
+`308 Permanent Redirect` to the attacker, and the client re-sending the user's data. Observed against a
+local fake provider whose 308 pointed at a local sink: httpx 0.29.0 by default returned the 308 and
 sent nothing on; with `follow_redirects=True`, and Node's `fetch` by default, the `POST` body arrived
 at the sink. Data from the provider then goes on as untrusted input: parameters in SQL
 ([Injection](injection.md)'s second-order case), escaping in HTML, and the [SSRF](ssrf.md) checks for
@@ -109,29 +107,28 @@ any URL it contains.
 The API list sits beside OWASP's web-application Top 10 ("It does not replace other TOP 10's") and
 ranks the risks that dominate when clients are single-page apps, mobile apps and other services: object
 ids in every URL, whole objects serialised to JSON, calls out to other APIs. The 2023 edition came
-"exactly four years after its first release", after a public call for data to which "no data was
-contributed". The release notes say it combined "Excessive Data Exposure and Mass
-Assignment" (now API3), created "Unrestricted Access to Sensitive Business Flows" and added "Unsafe
-Consumption of APIs".
+"exactly four years after its first release"; "no data was contributed" to its call for data.
 
 ## Smallest example
 
-The four categories with code, Python (psycopg 3.3.10, httpx 0.29.0, Pydantic 2.14.4, FastAPI
-0.168.3). `search` and `charge_import` run against PostgreSQL 18.7:
+Python (psycopg 3.3.10, httpx 0.29.0, Pydantic 2.14.4, FastAPI 0.168.3; PostgreSQL 18.7):
 
 ```python
 import asyncio
 import logging
 import re
 import secrets
+from collections.abc import Sequence
 from typing import Any
 
 import httpx
 import psycopg
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from fastapi.routing import APIRoute
+from fastapi.routing import iter_route_contexts
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.routing import BaseRoute, Mount
 
 log = logging.getLogger("api")
 LIMIT = re.compile(r"[1-9][0-9]{0,2}")
@@ -142,13 +139,14 @@ class PartnerError(Exception): ...  # 502
 
 # API4: a bounded page, a bounded query, a quota checked before paid work
 def search(conn: psycopg.Connection[Any], tenant_id: int, q: str, limit: str | None) -> list[Any]:
-    # conn comes from a pool opened with options="-c statement_timeout=500"; QueryCanceled (57014): 503
+    # conn: autocommit=True, options="-c statement_timeout=500"; QueryCanceled (57014): 503
     if len(q) > 200 or (limit is not None and not (LIMIT.fullmatch(limit) and int(limit) <= 100)):
         raise BadInput("q: at most 200 characters; limit: 1 to 100")
     return conn.execute("""SELECT id::text, title FROM articles WHERE tenant_id = %s AND status = 'published'
         AND strpos(lower(body), lower(%s)) > 0 ORDER BY articles.id LIMIT %s""", (tenant_id, q, int(limit or 20))).fetchall()
 
 def charge_import(conn: psycopg.Connection[Any], tenant_id: int) -> None:
+    # autocommit: the charge commits, and the row lock is released, before the paid work starts
     row = conn.execute("""INSERT INTO import_usage (tenant_id, day, n) VALUES (%s, current_date, 1)
         ON CONFLICT (tenant_id, day) DO UPDATE SET n = import_usage.n + 1 RETURNING n""", (tenant_id,)).fetchone()
     if row is None or row[0] > 50:
@@ -175,8 +173,15 @@ async def translate(text: str) -> Translation:
     except ValueError as e:
         raise PartnerError("invalid response") from e
 
-# API8: no stack traces or debug pages; API9: no public schema UI, and an inventory test
+# API8: no stack traces, debug pages or echoed input; API9: no public schema UI, and an inventory test
 app = FastAPI(debug=False, docs_url=None, redoc_url=None, openapi_url=None)
+
+@app.exception_handler(RequestValidationError)
+@app.exception_handler(BadInput)
+async def bad_request(request: Request, exc: Exception) -> JSONResponse:
+    bad_json = isinstance(exc, RequestValidationError) and any(e["type"] == "json_invalid" for e in exc.errors())
+    return JSONResponse({"error": "bad request" if bad_json else "invalid input", "id": secrets.token_hex(8)},
+                        status_code=400 if bad_json else 422)
 
 @app.exception_handler(Exception)
 async def unexpected(request: Request, exc: Exception) -> JSONResponse:
@@ -184,8 +189,15 @@ async def unexpected(request: Request, exc: Exception) -> JSONResponse:
     log.error("unhandled error %s", error_id, exc_info=exc)
     return JSONResponse({"error": "internal", "id": error_id}, status_code=500)
 
-def served_routes(app: FastAPI) -> set[str]:
-    return {f"{m} {r.path}" for r in app.routes if isinstance(r, APIRoute) for m in r.methods or ()}
+def served_routes(routes: Sequence[BaseRoute], prefix: str = "") -> set[str]:
+    out: set[str] = set()
+    for r in iter_route_contexts(routes):  # flattens included routers
+        path = prefix + (r.path or "")
+        if isinstance(r.route, Mount):  # a mounted app: walk it, or list it as opaque
+            out |= served_routes(r.route.routes, path) or {f"MOUNT {path}"}
+        else:
+            out |= {f"{m} {path}" for m in r.methods or ("WS",)}
+    return out
 ```
 
 TypeScript (pg 8.23.1, `fetch` in Node 24.24.0, Zod 4.6.7, Express 5.3.0):
@@ -238,22 +250,30 @@ export async function translate(text: string) {
   }
 }
 
-// API8: no stack traces or framework banner (call after the routes); API9: an inventory test
+// API8: no stack traces, banner or echoed input (call after the routes); API9: an inventory test
 export function harden(app: Express) {
   app.disable("x-powered-by");
   const unexpected: ErrorRequestHandler = (err, req, res, next) => {
-    const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 500 ? err.status : 500;
+    const invalid = err instanceof BadInput || err instanceof z.ZodError;
+    const status = invalid ? 422 : Number.isInteger(err?.status) && err.status >= 400 && err.status < 500 ? err.status : 500;
     const errorId = randomBytes(8).toString("hex");
     if (status === 500) console.error(`unhandled error ${errorId}`, err);
-    res.status(status).json({ error: status === 500 ? "internal" : "bad request", id: errorId });
+    res.status(status).json({ error: status === 500 ? "internal" : invalid ? "invalid input" : "bad request", id: errorId });
   };
   app.use(unexpected);
 }
 
+type Layer = { rawPath: unknown; name: string; handle: { stack?: Layer[] };
+  route?: { path: string; methods: Record<string, boolean> } };
+
 export function servedRoutes(app: Express): Set<string> {
-  return new Set(app.router.stack.flatMap((layer) => layer.route
-    ? Object.keys((layer.route as unknown as { methods: Record<string, boolean> }).methods)
-      .map((m) => `${m.toUpperCase()} ${layer.route!.path}`) : []));
+  const walk = (stack: Layer[], prefix: string): string[] => stack.flatMap((layer) => {
+    const path = prefix + (layer.rawPath === "/" ? "" : String(layer.rawPath));
+    if (layer.route) return Object.keys(layer.route.methods).map((m) => `${m.toUpperCase()} ${prefix}${layer.route!.path}`);
+    if (layer.handle.stack) return walk(layer.handle.stack, path); // a mounted express.Router()
+    return layer.name === "mounted_app" ? [`MOUNT ${path}`] : []; // a sub-app: opaque from here
+  });
+  return new Set(walk(app.router.stack as unknown as Layer[], ""));
 }
 ```
 
@@ -268,40 +288,42 @@ WHERE r.id = $1 AND a.id = $2 AND a.status = 'published'
 ON CONFLICT DO NOTHING;
 ```
 
-Observed, with the same results in both runtimes:
+Observed, the same in both runtimes unless one is named:
 
-- **API4.** `limit` 1, 100 or absent returned that many rows (20 by default); `101`, `0`, `01`,
-  `1e2`, `-1`, `" 1"`, `"1 "`, `"100\n"`, `abc`, empty and Arabic-Indic `١٠` were 422; so were 201
-  characters or 201 emoji in `q`. With 400,000 published rows, a search for a word in every row
-  returned 20 rows; a word in none took 3.49 s (Python) and 3.48 s (TypeScript) without the timeout
-  and was cancelled at 0.50 s with it (SQLSTATE 57014), and the connection stayed usable. A
-  200-character `q` passed validation and hit the same timeout. Sixty sequential imports: 50 charged,
-  10 refused; 100 at once from 20 workers: exactly 50 admitted, because the count is incremented and
-  read in one statement.
+- **API4.** `limit` 1, 100 or absent returned that many rows (20 by default); `101`, `0`, `01`, `1e2`,
+  `-1`, `" 1"`, `"1 "`, `"100\n"`, `abc`, empty and Arabic-Indic `١٠` were 422; so were 201 characters
+  or 201 emoji in `q`. With 400,000 published rows, a search for a word in every row returned 20 rows;
+  a word in none took 3.53 s without the timeout and was cancelled at 0.50 s with it (SQLSTATE 57014),
+  and the connection stayed usable. A 200-character `q` hit the same timeout, as did tenant 2's
+  one-match search on a just-started database (cold cache). With psycopg's default `autocommit=False`,
+  the cancelled connection failed every statement (`InFailedSqlTransaction`) until a rollback, and an
+  uncommitted charge held the row lock (a second charge hit `lock_timeout`). Sixty sequential imports:
+  50 charged, 10 refused; 100 at once from 20 workers: exactly 50 admitted, because the count is
+  incremented and read in one statement.
 - **API6.** One established reader reading article 2 five times: counted once. Two hundred verified
   accounts created that day: none counted. An unverified account, the author, a co-author, a draft,
   another tenant's article and an unknown reader: none.
-- **API9.** With a forgotten `GET /v1/articles/{article_id}` and a `GET /boom` debug route added, both
-  `served_routes` and `servedRoutes` returned them as not in the inventory.
-- **API10.** Against the fake provider: a valid answer parsed, with unknown keys (`html`, `admin`)
-  dropped. A 308, a 500, an HTML page, 10 MB, a body that dripped for 10 s (cut at 5 s), `text` as a
-  number or 100,001 characters, `language` as `DE` or `"de\n"`, a lone surrogate and an invalid UTF-8
-  byte were all errors, and the sink received nothing. A duplicate key: the last value won in both.
+- **API9.** With `/v1` on its own router (the forgotten `GET /v1/articles/{id}`, a nested
+  `POST /v1/admin/reindex`), a `GET /boom` debug route and mounted sub-apps, both walkers flagged all three
+  routes. FastAPI walked into a mounted FastAPI app and listed a raw ASGI mount as `MOUNT /legacy`;
+  Express listed its sub-app as `MOUNT /internal`. The first version, reading only the app's own
+  routes, missed the sub-routers in both.
+- **API10.** A valid answer parsed, unknown keys (`html`, `admin`) dropped; a duplicate key: last
+  wins. A 308, a 500, HTML, 10 MB, a 10 s drip (cut at 5 s), `text` as a number or 100,001 characters,
+  `language` `DE` or `"de\n"`, a lone surrogate, invalid UTF-8: all errors; the sink got nothing.
 
 ## Tradeoffs & when it's wrong
 
-**Reject an over-limit page size, or clamp it.** Clamping `limit=1000` to 100 keeps careless clients
-working; rejecting tells them their assumption is wrong before they miss rows. Rejecting is this
-topic's choice for an API whose clients paginate anyway.
+**Reject an over-limit page size, or clamp it.** Clamping keeps careless clients working; rejecting
+tells them before they miss rows. This topic rejects, for clients that paginate anyway.
 
 **A statement timeout, or an index.** The timeout bounds every query, including ones nobody predicted,
-but it fails honest searches that happen to be slow, and only an index (full-text or trigram) makes
-the rare-word search cheap. Both: the index for the expected queries, the timeout for the rest.
+but fails honest searches that happen to be slow; only an index (full-text or trigram) makes the
+rare-word search cheap. Both: the index for expected queries, the timeout for the rest.
 
-**Friction on a business flow.** Account age, verification and human checks cut fake reads and fake
-sign-ups, and they also cut real ones: a reader's first month counts for nothing. The rule's
-thresholds are business decisions, and OWASP notes that the risk "might change between industries and
-businesses".
+**Friction on a business flow.** Account age, verification and human checks cut fake reads, and real
+ones: a reader's first month counts for nothing. The thresholds are business decisions; OWASP notes the
+risk "might change between industries and businesses".
 
 **Following a provider's redirects.** Some redirect legitimately (a moved endpoint). Then follow only
 to allowlisted hosts, re-checking each hop as [SSRF](ssrf.md) does; never everywhere with the body.
@@ -312,24 +334,25 @@ to allowlisted hosts, re-checking each hop as [SSRF](ssrf.md) does; never everyw
   GraphQL field or a batch endpoint.
 - **A quota checked, then charged.** `SELECT count(*)` followed by an insert can admit more than the
   limit when two requests interleave (not run here); the single upsert above held at 50.
-- **Debug settings in production**: `NODE_ENV` unset, `debug=True`, a handler returning `str(exc)`.
-- **An inventory kept by hand.** It goes stale; the route test above, run in CI, catches new routes,
-  not forgotten hosts, which need the deployment system's list.
+- **An inventory kept by hand.** It goes stale. The route test above catches routes the code
+  registers, on sub-routers too, and flags mounts it cannot see into; not routes added at run time,
+  other services, or forgotten hosts, which need the deployment system's list.
 
-Running cost: limits are configuration plus a test per limit; the business-flow rule needs product
-owners to choose thresholds and someone to watch the counts; the inventory needs an owner per host.
+Running cost: a test per limit; thresholds and someone watching the counts; an owner per host.
 
 ## Open questions / to verify
 
 Checked (Python 3.14.8, Node 24.24.0, mypy 2.5.0 and TypeScript 7.1.2 `--strict`, versions as named
-above, PostgreSQL 18.7): every observed result above, against local servers and a fake provider. Read 2026-12-19: OWASP API Security Top 10 2023 (list, release notes,
-risks section, API2, API4, API6, API8, API9, API10, all quoted), the 2019 list, and the OWASP Error
-Handling Cheat Sheet (source commit 2026-11-10).
+above, PostgreSQL 18.7): every observed result above, against local servers and a fake provider. Read
+2026-12-19: OWASP API Security Top 10 2023 (list, release notes, risks section, API2, API4, API6, API8,
+API9, API10, all quoted), the 2019 list, and the OWASP Error Handling Cheat Sheet (source commit
+2026-11-10).
 
 Not checked:
 
 - Behaviour behind a reverse proxy or gateway, which may add its own limits, error pages and headers.
-- Express error output with `NODE_ENV` set to values other than `production`.
+- The walkers use undocumented internals (`fastapi.routing.iter_route_contexts` in FastAPI 0.168.3;
+  `layer.rawPath` and the `mounted_app` name in Express 5.3.0's router 2.3.0); an upgrade may break them.
 - How well account age and verification separate bots from readers in practice.
 
 ## Sources
