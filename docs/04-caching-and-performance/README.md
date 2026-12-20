@@ -48,3 +48,63 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `redis-fundamentals.md` covers Redis itself; `datastore-families.md` covers where key-value stores fit
 > among datastore families. See [Phase 2 — Key-value, wide-column, time-series, graph
 > databases](../02-data/beyond-relational/datastore-families.md).
+
+> `profiling.md` covers finding where time goes in general, and choosing a profiler; causing, detecting and fixing a blocked loop is [Phase 0 — Blocking the event loop](../00-mental-models/blocking-the-event-loop.md).
+
+> `profiling.md` covers CPU and wall-clock time; memory, garbage collection and leak hunting is [Phase 11 — Python memory](../11-advanced/python-memory.md).
+
+> `profiling.md` covers CPU and wall-clock time; the heap, garbage collection and leaks is [Phase 11 — Node memory](../11-advanced/node-memory.md).
+
+> `common-performance-wins.md` covers measuring the win from reusing connections; how keep-alive and connection reuse work is [Phase 0 — TCP fundamentals](../00-mental-models/tcp-fundamentals.md).
+
+> `common-performance-wins.md` covers payload size and compression as a measured win; choosing a format is [Phase 0 — Serialization formats](../00-mental-models/serialization-formats.md).
+
+> `common-performance-wins.md` lists connection reuse as one item on the checklist; pool sizing and exhaustion is [Phase 2 — Connection pooling](../02-data/performance/connection-pooling.md).
+
+> `latency-statistics.md` covers what percentiles mean and why averages lie; recording histograms and their cardinality is [Phase 7 — Metrics](../07-reliability-and-operations/metrics.md).
+
+> `latency-statistics.md` covers the statistics a latency SLI rests on; choosing targets and spending the budget is [Phase 7 — SLIs, SLOs, error budgets](../07-reliability-and-operations/slos-and-error-budgets.md).
+
+> `queueing-theory.md` covers why queues grow without bound past saturation; propagating backpressure instead of buffering is [Phase 7 — Backpressure](../07-reliability-and-operations/backpressure.md).
+
+> `queueing-theory.md` covers why latency climbs with utilization; load shedding and admission control, which cap it, are [Phase 7 — Circuit breakers, bulkheads, load shedding, admission control](../07-reliability-and-operations/resilience-patterns.md).
+
+> `queueing-theory.md` covers the utilization-latency curve; forecasting demand and provisioning headroom is [Phase 7 — Capacity planning and forecasting](../07-reliability-and-operations/capacity-planning.md).
+
+> `cache-hierarchy.md` covers the buffer pool as one layer of the hierarchy; how the buffer pool works is [Phase 11 — Database internals](../11-advanced/database-internals.md).
+
+> `http-caching.md` covers HTTP caching semantics for `GET` resources, and why a `POST` query falls outside them; GraphQL's caching difficulties in full are [Phase 5 — GraphQL in production](../05-api-design/graphql-in-production.md).
+
+> `cdn-caching.md` covers what a CDN can cache of a GraphQL API (persisted queries over `GET`); persisted queries as a GraphQL feature are [Phase 5 — GraphQL in production](../05-api-design/graphql-in-production.md).
+
+> `cdn-caching.md` covers caching responses at the CDN (keys, purging, stale serving); running logic at the edge is [Phase 10 — Edge compute and CDN-level logic](../10-scaling/edge-compute.md).
+
+> `redis-beyond-caching.md` covers Redis Streams as a data structure and its commands; choosing a broker is [Phase 6 — Broker landscape](../06-async-and-distributed/broker-landscape.md).
+
+> `cache-stampede.md` covers a lock that lets one request recompute a value, where losing it costs a duplicate recompute; locks whose loss breaks correctness, and fencing tokens, are [Phase 6 — Distributed locks](../06-async-and-distributed/distributed-locks.md).
+
+> `cache-consistency.md` covers staleness budgets for a cache in front of a store; the consistency models themselves are [Phase 6 — Consistency models](../06-async-and-distributed/consistency-models.md).
+
+> `cache-consistency.md` covers read-your-own-writes through a cache; read-your-own-writes through replica lag is [Phase 10 — Read replicas](../10-scaling/read-replicas.md).
+
+> `precomputation.md` covers precomputed read models as a performance technique; separate read and write models as architecture is [Phase 6 — CQRS](../06-async-and-distributed/cqrs.md).
+
+> `precomputation.md` covers views and rollups refreshed in the database or on a schedule; views maintained incrementally from event streams are [Phase 11 — Streaming data processing and materialized views](../11-advanced/stream-processing.md).
+
+> `cache-failure-patterns.md` covers sharding a cache, where a lost shard is a miss; sharding the system of record, where a lost shard is lost data, is [Phase 10 — Sharding](../10-scaling/sharding.md).
+
+> `in-process-caching.md` covers per-instance caches and how instances drift apart; why instances should hold no state that matters is [Phase 10 — Statelessness](../10-scaling/statelessness.md).
+
+> `cache-theory.md` covers locality, working sets and hit-ratio economics; the decision and the cases against caching are in [`when-not-to-cache.md`](when-not-to-cache.md).
+
+> `http-caching.md` covers the directives, validators and `Vary`; shared-cache keys, purging and stale serving are in [`cdn-caching.md`](cdn-caching.md).
+
+> `redis-fundamentals.md` covers structures, TTLs and eviction for a cache; other uses of the same server are in [`redis-beyond-caching.md`](redis-beyond-caching.md).
+
+> `cache-key-design.md` covers namespacing and versioned keys as a mechanism; choosing when and how entries die is in [`cache-invalidation.md`](cache-invalidation.md).
+
+> `cache-stampede.md` covers many requests recomputing one expiring key; absent keys, hot keys and sharding are in [`cache-failure-patterns.md`](cache-failure-patterns.md).
+
+> `caching-patterns.md` covers where reads and writes go; the staleness each pattern produces, and the budget for it, is in [`cache-consistency.md`](cache-consistency.md).
+
+> `latency-statistics.md` covers percentile maths and tail amplification; generating load and the measuring errors it can introduce are in [`load-testing.md`](load-testing.md).

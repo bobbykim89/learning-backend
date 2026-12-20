@@ -61,6 +61,12 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `tls-fundamentals.md` covers how TLS works; which layers to encrypt and who holds the keys is [Phase 3 — Encryption at rest vs in transit vs application-level](../03-security/data-protection-and-operations/encryption-and-key-management.md).
 
+> `blocking-the-event-loop.md` covers causing, detecting and fixing a blocked loop; finding where time goes in general, and choosing a profiler, is [Phase 4 — Profiling](../04-caching-and-performance/profiling.md).
+
+> `tcp-fundamentals.md` covers how keep-alive and connection reuse work; measuring the win from reusing connections is [Phase 4 — Common wins](../04-caching-and-performance/common-performance-wins.md).
+
+> `serialization-formats.md` covers choosing a format; payload size and compression as a measured win is [Phase 4 — Common wins](../04-caching-and-performance/common-performance-wins.md).
+
 ## Chapter build
 
 **Build:** One small HTTP server, written twice, once in Python (`asyncio`-based)
