@@ -216,9 +216,11 @@ the deployment allows it.
 - **Does that page need the user's cookies?** If yes, list exact origins, never `*` or a reflected
   `Origin`, and vary on `Origin`. If the data is public and could be fetched with curl, `*` without
   credentials is safe.
-- **Is the front end on another site, so the cookie is `SameSite=None`?** Then any CORS mistake is
-  readable from the whole web. If it is same-site with `Lax` cookies, mistakes reach only same-site
-  hosts, which matters as soon as one of them is not yours.
+- **Is the front end on another site, so the cookie must be `SameSite=None`?** Then any CORS mistake
+  is readable from the whole web: list exact origins only, never a pattern, and prefer serving the API
+  under the front end's origin so the cookie can stay `Lax`. If the front end is same-site and the
+  cookie `Lax`, a mistake reaches only same-site hosts: the exact list still applies, and a pattern
+  for your own subdomains is tolerable only if every host under the domain is yours.
 - **Is the API trusted because of where it runs** (intranet, `localhost`, a private address)? Then no
   CORS for untrusted origins, and real authentication, since CORS exists to protect exactly these
   responses. If it authenticates every request, network position adds nothing to the decision.

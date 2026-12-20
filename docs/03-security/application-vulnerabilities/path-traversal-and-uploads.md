@@ -291,7 +291,8 @@ bulk upload; it costs counted decompression, entry limits and a type check per m
 
 **Recommendation.** Generate names; store outside the code and the served tree, in object storage
 when there is more than one host; type by bytes against a short allowlist; serve with a fixed type,
-`attachment` and `nosniff`, from another origin if files are ever shown inline; count bytes while
+`attachment` and `nosniff`, from a separate site (its own registrable domain, which no session cookie
+reaches) if files must open as documents rather than only show in `<img>`; count bytes while
 reading, for the body and for every archive member.
 
 ### What would change the answer
@@ -300,7 +301,9 @@ reading, for the body and for every archive member.
   where a tree must exist on disk, resolve and check every path and open before checking. If no,
   generated names in a flat store remove traversal entirely.
 - **Do files have to be shown inline in pages** (images in articles, PDFs in a viewer)? If yes,
-  serve them from a separate origin or bucket domain, never the API's. If they are only downloaded,
+  `<img>` still shows an `attachment` from the API's origin, but anything opened as a document (a PDF
+  in the viewer, HTML, SVG) belongs on a separate site, never the API's or a sibling host
+  ([XSS from the backend's perspective](xss-backend-perspective.md)). If they are only downloaded,
   `attachment` and `nosniff` on the API origin are enough.
 - **Is there more than one application host, or are files large?** If yes, object storage and
   presigned URLs ([Phase 5 — File handling](../../05-api-design/file-uploads-and-downloads.md)). If

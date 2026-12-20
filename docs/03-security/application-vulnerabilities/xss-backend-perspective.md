@@ -72,9 +72,10 @@ void your security efforts."
 
 **Files are documents too.** An SVG served from the API's origin as `image/svg+xml` and opened
 directly ran its script on `api.shop.localhost`. With `Content-Disposition: attachment`, or as
-`application/octet-stream`, it downloaded; served as `image/png`, no script. Through `<img>` an SVG
-displayed without running script, and a PNG with `attachment` still displayed, which answers a
-question left open in [Path traversal and uploads](path-traversal-and-uploads.md).
+`application/octet-stream`, it downloaded; labelled `image/png`, no script. Embedded with `<img>`
+from `evil.localhost`, an SVG and a PNG served with `attachment` and `nosniff` both displayed, and the
+SVG ran no script. So `attachment` stops a file being opened as a document, not being shown as an
+image, which answers a question left open in [Path traversal and uploads](path-traversal-and-uploads.md).
 
 **`HttpOnly` limits what XSS steals, not what it does**: script on the page cannot read the cookie,
 but its requests carry it. Where credentials live is [Cookie security](../authentication/cookie-security.md)
@@ -105,14 +106,16 @@ from pydantic import BaseModel, Field, field_validator
 TAGS = {"p", "b", "i", "ul", "li", "a"}
 DROP_WITH_CONTENT = {"script", "style", "textarea", "option", "noscript"}
 
-app = FastAPI()
+app = FastAPI(max_body_size=100 * 1024)  # 413 past 100 KiB, as express.json's limit
 reviews: list[str] = []
+
 
 @app.middleware("http")
 async def nosniff(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
+
 
 class Review(BaseModel):
     body: str = Field(max_length=5000)
@@ -122,9 +125,11 @@ class Review(BaseModel):
     def well_formed(cls, body: object) -> object:  # a lone surrogate becomes U+FFFD, as toWellFormed() does
         return body.encode("utf-16", "surrogatepass").decode("utf-16", "replace") if isinstance(body, str) else body
 
+
 def clean(html: str) -> str:
     return nh3.clean(html, tags=TAGS, clean_content_tags=DROP_WITH_CONTENT, attributes={"a": {"href"}, "*": set()},
                      url_schemes={"https"}, link_rel=None, strip_comments=True)
+
 
 @app.post("/reviews", status_code=201)
 def add_review(review: Review) -> dict[str, str]:
@@ -132,13 +137,14 @@ def add_review(review: Review) -> dict[str, str]:
     reviews.append(body)
     return {"body": body}
 
+
 @app.get("/reviews")
 def list_reviews() -> dict[str, list[str]]:
     return {"reviews": reviews}
 ```
 
 ```typescript
-import express from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
 import sanitizeHtml from "sanitize-html";
 import { z } from "zod";
 
@@ -158,7 +164,7 @@ app.use((_req, res, next) => {
   res.set("X-Content-Type-Options", "nosniff");
   next();
 });
-app.use(express.json({ type: "application/json", limit: "100kb" }));
+app.use(express.json({ type: "application/json", limit: "100kb" }), express.raw({ type: () => true, limit: "100kb" }));
 
 const Review = z.object({ body: z.string().transform((s) => s.toWellFormed()).refine((s) => [...s].length <= 5000) });
 
@@ -171,6 +177,11 @@ app.post("/reviews", (req, res) => {
 });
 
 app.get("/reviews", (_req, res) => void res.json({ reviews }));
+
+app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
+  const status = err instanceof SyntaxError ? 422 : (err.status ?? 500); // invalid JSON: 422, as FastAPI
+  res.status(status).json({ detail: status === 500 ? "Internal Server Error" : err.message });
+});
 ```
 
 **The test.** 24 payloads went through both apps (FastAPI 0.168.3; Express 5.3.0 with Zod 4.6.7):
@@ -184,11 +195,13 @@ harmless. Allowed links kept their `href`, and so did `//evil.example/p` and `/r
 scheme to refuse (sanitize-html because `allowProtocolRelative: true` was set to match nh3). `title`
 and `target` were dropped; `x < y` came back as `x &lt; y`.
 
-**Malformed input.** Both apps answered alike: a lone surrogate (`"\ud800"`) gave 201, stored as
-U+FFFD; 5001 characters, or a number in place of the string, 422; 5000 emoji, 201, since both count
-code points. Invalid JSON is the one difference: FastAPI 422, Express 400. Without the `well_formed`
-validator, nh3 raised `UnicodeEncodeError` on the lone surrogate and FastAPI answered 500, and also
-500 when its own 422 tried to echo one.
+**Malformed input.** 17 requests got the same status from both apps: a lone surrogate (`"\ud800"`)
+201, stored as U+FFFD; 5001 characters, a number, an array or a missing field, 422; 5000 emoji 201,
+since both count code points; invalid JSON 422; a body over 100 KiB 413, sent with a length or
+chunked, as JSON, `text/plain` or on a `GET`. Each matching line is deliberate: `express.raw` reads
+other types so the limit covers them as FastAPI's does, and the error handler turns Express's 400 for
+invalid JSON into FastAPI's 422. Without the `well_formed` validator, nh3 raised `UnicodeEncodeError`
+on the lone surrogate and FastAPI answered 500, also when its own 422 tried to echo one.
 
 ### Find the bug
 
@@ -255,14 +268,19 @@ DOMPurify in the front end when it is the only consumer.
 end build the DOM from data, with no sanitizer. Against: rich text editors produce HTML, and Markdown
 renderers allow raw HTML unless configured not to.
 
-**Where user files are served from.** From the API's origin with a fixed type, `attachment` and
-`nosniff`: the SVG above downloaded instead of running, but nothing displays inline. From a separate
-site with no session cookies: files can display inline, and a script there has no session to use (not
-run here); the cost is a domain, TLS and a second set of headers.
+**Where user files are served from.** Images embedded with `<img>` can come from the API's origin
+with a fixed type, `attachment` and `nosniff`: they displayed, and the SVG opened directly downloaded
+instead of running. Files that must open or be framed as documents (a PDF in the browser's viewer,
+HTML, an SVG opened directly) cannot be attachments, so they belong on a separate site with no session
+cookies, where a script has no session to use (not run here). A site, not just an origin: a sibling
+host under the same registrable domain received `Strict` and `Lax` cookies (the host table in
+[CSRF](csrf.md)), so script there sends cookie-bearing requests that only an exact `Origin` check
+stops. The cost is a domain, TLS and a second set of headers.
 
 Recommendation, this topic's own: JSON with `nosniff` from every API route, error handlers included;
 a server-side allowlist sanitizer only where users author HTML, on input, keeping the raw text; and
-uploads as attachments, or from a separate site when they must display.
+uploads as attachments, which `<img>` still shows, and a separate site only for files opened as
+documents.
 
 ### What would change the answer
 
@@ -276,9 +294,10 @@ uploads as attachments, or from a separate site when they must display.
 - **Is the stored HTML read by more than one web front end?** If yes, sanitize on the server so every
   reader gets the same safe value. If the web front end is the only reader, sanitizing there with
   DOMPurify, against the browser's own parser, is also an option.
-- **Must uploaded files display inline?** If no, serve them as attachments with a fixed type and
-  `nosniff`: the SVG downloaded. If yes, re-encode them to a type that cannot script (the SVG served
-  as `image/png` ran nothing), or serve them from a separate site that holds no session (not run).
+- **Must uploaded files open as documents** (a PDF viewer, HTML, an SVG opened directly), not only
+  show through `<img>`? If no, serve them from the API's origin as attachments with a fixed type and
+  `nosniff`: images still displayed, and the SVG opened directly downloaded. If yes, serve those from
+  a separate site with its own registrable domain, which no session cookie reaches (not run here).
 - **Does the backend render templates?** If yes, autoescape must be on (a bare Jinja2 `Environment()`
   has it off), attributes quoted, URLs checked for scheme, and data passed to scripts as `tojson`.
   If it only sends JSON, encoding is the front end's job.

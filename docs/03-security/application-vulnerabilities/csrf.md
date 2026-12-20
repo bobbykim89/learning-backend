@@ -14,17 +14,17 @@ the response and does not need to: the change has happened.
 
 **When an API is exposed.** Only when the browser adds the credential by itself: cookies, HTTP
 authentication, TLS client certificates. A bearer token that the client's own code puts in
-`Authorization` cannot be added by another origin without a preflight the API refuses. An API that
-also accepts a session cookie is exposed.
+`Authorization` is safe because the attacker's page never has it; even a CORS policy that allowed
+the header would give it nothing to attach. An API that also accepts a session cookie is exposed.
 
-**The browser setup used in Part C.** Host names under `localhost` resolve to 127.0.0.1 in Chromium,
-and `localhost` acts as a top-level domain, so `shop.localhost` is the registrable domain, as in
-[Cookie security](../authentication/cookie-security.md). The API runs at `http://api.shop.localhost`
-(port 8001 for FastAPI, 8002 for Express), the front end that calls it with cookies at
-`http://www.shop.localhost:8000`, and the attacker's page at `http://evil.localhost:8000`.
-`blog.shop.localhost` stands for a sibling host the shop does not run, such as a hosted blog.
-Determined by observation in headless Chromium 159.0.8154.6, not from the rules: the `Sec-Fetch-Site`
-header the browser sent, and whether it sent a `SameSite=Strict` cookie set on the API's host:
+**The browser setup used in Part C.** In Chromium, names under `localhost` resolve to 127.0.0.1 and
+`localhost` acts as a top-level domain, so `shop.localhost` is the registrable domain ([Cookie
+security](../authentication/cookie-security.md)). The API runs at `http://api.shop.localhost` (FastAPI
+on 8001, Express on 8002), the front end that calls it with cookies at `http://www.shop.localhost:8000`,
+the attacker at `http://evil.localhost:8000`; `blog.shop.localhost` is a sibling host the shop does
+not run, such as a hosted blog. Relations observed in headless Chromium 159.0.8154.6 (the
+`Sec-Fetch-Site` sent, and whether a `SameSite=Strict` cookie for the API's host went), not taken
+from the rules:
 
 | Page making the request to the API | Relation | `Sec-Fetch-Site` | `Strict` cookie sent |
 |---|---|---|---|
@@ -59,9 +59,8 @@ not parse a body without `Content-Type` into a body parameter (`strict_content_t
 with `False`, a `Blob` POST from `blog` changed the victim's email. Express's `express.json()` parses
 only its `type`, set explicitly below.
 
-**Defences:** `SameSite` (observed in [Cookie security](../authentication/cookie-security.md)), an
-`Origin` or `Sec-Fetch-Site` check, tokens, and refusing simple requests. [CORS](cors.md) governs
-preflights and reading; it never stopped a simple request from being sent.
+**Defences:** `SameSite` ([Cookie security](../authentication/cookie-security.md)), an `Origin` or
+`Sec-Fetch-Site` check, tokens, refusing simple requests. [CORS](cors.md) governs reading, never sending.
 
 ## Why it exists (what came before)
 
@@ -71,30 +70,36 @@ first; `Origin`, `SameSite` and Fetch Metadata later moved part of the defence i
 
 ## Smallest example
 
-The API from the setup, with a guard on every unsafe method: the `Origin` must be the front end's,
-exactly, and the body must be `application/json`. The session functions are from
-[Session cookies vs JWTs](../authentication/sessions-vs-jwts.md).
+The API from the setup, with a guard on every unsafe method that runs before any body is read: the
+`Origin` must be the front end's, exactly, and the body `application/json`, at most 100 KiB. The
+session functions are from [Session cookies vs JWTs](../authentication/sessions-vs-jwts.md).
 
 ```python
+from collections.abc import Awaitable, Callable
 from typing import Annotated
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Cookie, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from pydantic import BaseModel, Field
 from sessions import session_user, start_session
 
 FRONT_END = "http://www.shop.localhost:8000"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
-def csrf_guard(request: Request) -> None:
-    if request.method in SAFE_METHODS:
-        return
-    if request.headers.get("origin") != FRONT_END:
-        raise HTTPException(403, "cross-origin request refused")
-    media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
-    if media_type != "application/json":
-        raise HTTPException(415, "application/json only")
+app = FastAPI()
+app.add_middleware(RequestBodyLimitMiddleware, max_body_size=100 * 1024)  # 413; added first, so runs after the guard
 
-app = FastAPI(dependencies=[Depends(csrf_guard)])
+@app.middleware("http")  # before any route reads the body
+async def csrf_guard(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    if request.method not in SAFE_METHODS:
+        if request.headers.getlist("origin") != [FRONT_END]:
+            return JSONResponse({"detail": "cross-origin request refused"}, 403)
+        media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if media_type != "application/json":
+            return JSONResponse({"detail": "application/json only"}, 415)
+    return await call_next(request)
+
 app.add_middleware(CORSMiddleware, allow_origins=[FRONT_END], allow_credentials=True,
                    allow_methods=["GET", "POST"], allow_headers=["Content-Type"], max_age=600)
 emails = {"ana": "ana@shop.example"}
@@ -102,9 +107,13 @@ emails = {"ana": "ana@shop.example"}
 class EmailChange(BaseModel):
     email: str = Field(max_length=254, pattern=r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$")
 
+class Credentials(BaseModel):
+    username: str
+    password: str
+
 @app.post("/login")
-def login(response: Response) -> dict[str, str]:
-    user_id = "ana"  # after the password check
+def login(credentials: Credentials, response: Response) -> dict[str, str]:
+    user_id = credentials.username  # after the password check
     response.set_cookie("__Host-sid", start_session(user_id), path="/", secure=True, httponly=True, samesite="lax")
     return {"status": "signed in"}
 
@@ -140,10 +149,13 @@ app.use(cors({ origin: [FRONT_END], credentials: true, methods: ["GET", "POST"],
   allowedHeaders: ["Content-Type"], maxAge: 600 }));
 app.use(cookieParser(), csrfGuard, express.json({ type: "application/json", limit: "100kb" }));
 export const emails = new Map([["ana", "ana@shop.example"]]);
+const Credentials = z.object({ username: z.string(), password: z.string() });
 const EmailChange = z.object({ email: z.string().max(254).regex(/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$/) });
 
-app.post("/login", (_req, res) => {
-  const userId = "ana"; // after the password check
+app.post("/login", (req, res) => {
+  const credentials = Credentials.safeParse(req.body);
+  if (!credentials.success) return void res.status(422).json({ detail: credentials.error.issues });
+  const userId = credentials.data.username; // after the password check
   res.cookie("__Host-sid", startSession(userId), { path: "/", secure: true, httpOnly: true, sameSite: "lax" });
   res.json({ status: "signed in" });
 });
@@ -157,14 +169,21 @@ app.post("/account/email", (req, res) => {
   emails.set(userId, body.data.email);
   res.json({ email: body.data.email });
 });
+
+app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
+  const status = err instanceof SyntaxError ? 422 : (err.status ?? 500); // invalid JSON: 422, as FastAPI
+  res.status(status).json({ detail: status === 500 ? "Internal Server Error" : err.message });
+});
 ```
 
 In Chromium both apps behaved the same: from `blog` and `evil`, forms and preflight-free `fetch`es
 got 403, the JSON `fetch` failed its preflight, a sandboxed iframe's `Origin: null` got 403, and only
-`www` changed the email. Without a browser, both gave 403 for no `Origin`, `null`, upper case, a
-trailing slash or another port; 415 for `text/plain`, no type or urlencoded; 422 for a bad email.
-They differ only where no browser reaches: two `Origin` headers (Starlette took the first and
-accepted, Node joined them and refused), malformed JSON (422, 400), a 150 kB body (read; 413).
+`www` changed the email. Without a browser, 45 requests got the same status from both: 403 for no
+`Origin`, `null`, upper case, a trailing slash, another port or two `Origin` headers; 415 for
+`text/plain`, no type or urlencoded; 422 for a bad email or malformed JSON; 413 past 100 KiB, with a
+length or chunked; 403, unread, for malformed or oversized bodies from `evil`. Only preflight statuses
+differ ([CORS](cors.md)). The Python guard is middleware because a route dependency ran after the
+body was parsed (malformed JSON from `evil`: 422); `FastAPI(max_body_size=…)` would answer 413 first.
 
 **Login CSRF.** The `SameSite=Lax` cookie in the response to a cross-site top-level form POST was
 stored (not from a cross-site `fetch` or `<img>`), so another site can sign the victim in to the
@@ -216,12 +235,11 @@ export function validCsrfToken(sessionId: string, submitted: unknown): boolean {
 }
 ```
 
-Both accepted a token only for the session it was issued to, and refused the attacker's own valid
-token, a changed digit or nonce, a trailing newline, upper-case hex, non-ASCII, and missing or huge
-input. The format check comes first because Python's `compare_digest` raises on non-ASCII strings.
-**`RACE`:** a token from the pre-login session was refused after sign-in rotated the session ID, so a
-request in flight across sign-in fails and the client fetches a new token; eight concurrent requests
-with one token all passed, as nothing rotates per request.
+Both accepted a token only for its own session, and refused the attacker's own valid token, a changed
+digit or nonce, a trailing newline, upper-case hex, non-ASCII, missing or huge input; the format check
+comes first because Python's `compare_digest` raises on non-ASCII. **`RACE`:** a pre-login token was
+refused after sign-in rotated the session ID, so a request in flight across sign-in fails and the
+client fetches a new token; eight concurrent requests with one token all passed.
 
 ### Find the bug
 
@@ -291,9 +309,8 @@ a key to manage, a new token after each sign-in, and a binding to get wrong. A s
 suits server-side sessions; the signed double-submit above needs no storage.
 
 **Refusing simple requests** (JSON only, or a required custom header). For it: another origin's
-request then needs a preflight, which an exact CORS allowlist fails, so it is never sent. Against: it
-rests on the CORS policy being right ([CORS](cors.md)), and a cached preflight kept requests flowing
-after the policy dropped the origin.
+request then needs a preflight, which an exact allowlist fails, so it is never sent. Against: it rests
+on the [CORS](cors.md) policy, and a cached preflight kept requests flowing after it dropped the origin.
 
 Recommendation, this topic's own: `SameSite=Lax`, an exact `Origin` check on every unsafe method
 including sign-in, and JSON-only bodies. Add signed or synchronizer tokens where the API must accept
@@ -323,24 +340,23 @@ forms or clients that send no `Origin`.
   `Origin` header is often absent on `GET`.
 - **The JSON assumption.** A parser that accepts any content type, or a framework setting that
   parses bodies with none, turns a preflighted API back into one forms can reach.
-- **Allowlist drift.** A new front end or port breaks until added; the tempting fix is a pattern,
-  with the faults shown in [CORS](cors.md).
-- **Cost.** An allowlist per environment; tokens add a key to rotate and a round trip to fetch them.
+- **Allowlist drift and cost.** A new front end or port breaks until added, and the tempting fix is
+  a pattern ([CORS](cors.md)); tokens add a key to rotate and a round trip to fetch them.
 
 ## Open questions / to verify
 
 Checked in this session: every *observed* result, in headless Chromium 159.0.8154.6 (Playwright
-1.66.1, fresh profile per run, local servers) with FastAPI 0.168.3 (Starlette 1.11.2, Pydantic
-2.14.4, Python 3.14.8) and Express 5.3.0 (cookie-parser 1.4.7, cors 2.8.6, Zod 4.6.7, Node 24.24.0);
-`mypy --strict` 2.5.0, `tsc --strict` 7.1.2. Read 2026-12-19: OWASP CSRF Prevention Cheat Sheet
-(source commit 2026-11-10), Fetch Standard (19 December 2026), Fetch Metadata §2.3, RFC 6454. Not
-checked:
+1.66.1, fresh profile per run, local servers) with FastAPI 0.168.3 (Starlette 1.11.2, Pydantic 2.14.4,
+Python 3.14.8) and Express 5.3.0 (cookie-parser 1.4.7, cors 2.8.6, Zod 4.6.7, Node 24.24.0); `mypy
+--strict` 2.5.0, `tsc --strict` 7.1.2. Read 2026-12-19: OWASP CSRF Prevention Cheat Sheet (source
+commit 2026-11-10), Fetch Standard (19 December 2026), Fetch Metadata §2.3, RFC 6454. Not checked:
 
 - Firefox and Safari: their `SameSite` defaults and whether they send `Sec-Fetch-Site`.
 - Cookie-security's results were from Chromium 161.0.8219.4; this topic used 159.0.8154.6 and
   re-checked only the pairs in the table.
 - When browsers omit `Origin` on `POST` (Fetch §3.2 sends `null` under some referrer policies).
-- FastAPI's version history of `strict_content_type`; only 0.168.3's default was observed.
+- FastAPI's history of `strict_content_type` and `max_body_size`, and of Starlette's
+  `RequestBodyLimitMiddleware`: only FastAPI 0.168.3 and Starlette 1.11.2 were run.
 
 ## Sources
 
