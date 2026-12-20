@@ -58,3 +58,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `consistency-models.md` covers the consistency models themselves; `document-stores.md` covers what a document
 > store's read and write settings give a reader in practice. See [Phase 2 — Document stores
 > (MongoDB/DynamoDB)](../02-data/beyond-relational/document-stores.md).
+
+> `transactional-outbox.md` covers the dual-write problem and the outbox pattern; `policy-engines.md` covers
+> keeping a relationship store in step with the application database for authorization. See [Phase 3 —
+> Policy engines](../03-security/authorization/policy-engines.md).

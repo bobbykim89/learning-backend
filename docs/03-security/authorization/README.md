@@ -25,3 +25,15 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > `service-to-service-auth.md` covers choosing signed JWTs among the ways services authenticate; issuing and validating JWTs is [JWT correctly](../authentication/jwt-correctly.md).
 
 > `authorization-models.md` covers the models and their expressiveness; the products that evaluate them are [Policy engines](policy-engines.md).
+
+> `policy-engines.md` covers keeping a relationship store in step with the application database for authorization: what goes stale, and a relay that re-reads current state; the dual-write problem and the outbox pattern themselves are [Phase 6 — The dual-write problem and the transactional outbox pattern](../../06-async-and-distributed/transactional-outbox.md).
+
+## Section build
+
+**Build:** Add authorization to the content service, following the article rules in [Authorization models](authorization-models.md). Add a second, internal service that calls the content API (a thumbnail or search-indexing worker). Record measurements and observed behaviour in a note as you go.
+
+**Exercises:** [Authorization models](authorization-models.md), [Enforcement points](enforcement-points.md), [Broken object-level authorization](broken-object-level-authorization.md), [Policy engines](policy-engines.md), [Service-to-service auth](service-to-service-auth.md)
+
+**Done when:** A table of (user, action, article, expected result) cases runs against every endpoint that takes an article ID, including list, search and any export or bulk endpoint, as a second author and as a user from another tenant, and passes. The API can answer "who can edit this article?", and the answer matches the table. The same rules run a second time in one policy engine (OPA, Cedar or OpenFGA), the table passes against both, the decision latency of each is measured, and with the engine stopped every protected route denies. With the ownership filter removed from one query in the application, the database still returns only the rows the caller may see, and the note records which database role the application connects as. The internal service's calls are rejected without its credential, and rejected with a credential issued for a different service; its credential is rotated while its requests keep succeeding.
+
+**Result:** _Not built yet._

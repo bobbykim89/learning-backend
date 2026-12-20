@@ -58,6 +58,10 @@ Start here when you are facing a decision rather than studying a topic. Each ent
 - **Build login in-house, or delegate it to an identity provider?** — [Identity providers](03-security/authentication/identity-providers.md), [OAuth and OIDC](03-security/authentication/oauth-and-oidc.md), [Password storage](03-security/authentication/password-storage.md), [MFA and passkeys](03-security/authentication/mfa-and-passkeys.md), [Buy vs build](11-advanced/buy-vs-build.md)
 - **Which second factors, and how does an account recover without them?** — [MFA and passkeys](03-security/authentication/mfa-and-passkeys.md), [Account lifecycle security](03-security/authentication/account-lifecycle-security.md)
 - **How much account enumeration to resist, at what cost to sign-up and reset?** — [Account lifecycle security](03-security/authentication/account-lifecycle-security.md), [Rate limiting and abuse prevention](03-security/data-protection-and-operations/rate-limiting-as-security.md)
+- **RBAC, ABAC or ReBAC for these permissions?** — [Authorization models](03-security/authorization/authorization-models.md), [Policy engines](03-security/authorization/policy-engines.md)
+- **Where is authorization enforced: middleware, service layer, or the database?** — [Enforcement points](03-security/authorization/enforcement-points.md), [Broken object-level authorization](03-security/authorization/broken-object-level-authorization.md), [Multi-tenancy](02-data/modeling-patterns/multi-tenancy.md), [API gateways](05-api-design/api-gateways.md)
+- **Policy engine, or authorization in code?** — [Policy engines](03-security/authorization/policy-engines.md), [Authorization models](03-security/authorization/authorization-models.md), [Enforcement points](03-security/authorization/enforcement-points.md)
+- **How do services prove who they are to each other?** — [Service-to-service auth](03-security/authorization/service-to-service-auth.md), [TLS fundamentals](00-mental-models/tls-fundamentals.md), [JWT correctly](03-security/authentication/jwt-correctly.md)
 
 ## Concurrency and runtimes
 
