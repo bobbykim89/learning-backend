@@ -92,12 +92,15 @@ check and the open are two steps (`RACE`).** A second process swapped `base/real
 directory and a symlink to an outside directory while each version looped `inside()` and then
 opened the returned path, 20,000 times: Python read the outside file 2,105 times, Node 180 times
 (Linux 7.0, Python 3.14.8, Node 24.24.0). Opening first and then checking where the descriptor
-points (`/proc/self/fd/N`, Linux only) read it 0 times in both. So `inside()` is enough only where
+points (`/proc/self/fd/N`, Linux only) read it 0 times in both. `O_NOFOLLOW` does not help here: it
+refuses a symlink only as the last path component, and Python's `inside()` followed by an
+`O_NOFOLLOW` open still read the outside file 1,368 times. So `inside()` is enough only where
 nothing an attacker controls can create or rename entries under the base.
 
 The content service's own uploads avoid the question: `POST /articles/{id}/attachments` takes one
 file as the raw body, and `GET /attachments/{name}` serves it. Names are generated, the directory is
-flat, and the file is opened with `O_NOFOLLOW`, which refuses a symlink. The check that the caller
+flat, and the file is opened with `O_NOFOLLOW`, which refuses the file itself being a symlink;
+with no subdirectories, no component under the store can be swapped. The check that the caller
 may attach to or read the article is omitted. Python:
 
 ```python
@@ -221,8 +224,8 @@ data raised `BadZipFile` ("Bad CRC-32") on read. Count while reading instead. `t
 ### Find the bug
 
 An older version kept attachments under their original names, one folder per article, and served
-them by path. The files under `ATTACHMENTS` are written only by this service. Attachments of
-published articles are public.
+them by path. The files under `ATTACHMENTS` are written only by this service, and all attachments
+are public.
 
 ```python
 from pathlib import Path
@@ -303,9 +306,10 @@ reading, for the body and for every archive member.
   presigned URLs ([Phase 5 — File handling](../../05-api-design/file-uploads-and-downloads.md)). If
   one host and small files, the local store above.
 - **Can anything untrusted create or rename entries under the storage directory** (a shared volume,
-  another service, extraction of user archives)? If yes, open with `O_NOFOLLOW` or verify the opened
-  descriptor, because the check-then-open race was won thousands of times. If only this service
-  writes there, resolve-and-check is enough.
+  another service, extraction of user archives)? If yes, a flat store opened with `O_NOFOLLOW`
+  holds, but a tree does not: there, open and then verify the descriptor, because the
+  check-then-open race was won thousands of times, `O_NOFOLLOW` or not. If only this service writes
+  there, resolve-and-check is enough.
 - **Are archives accepted?** If yes, never extract by member name; count expanded bytes and entries
   while reading, and on Python before 3.14 pass `filter="data"` to `tarfile`. If no, reject them by
   their bytes, as the allowlist above does.
