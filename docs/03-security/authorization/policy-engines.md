@@ -145,8 +145,8 @@ def fga_client() -> OpenFgaClient:  # needs a running event loop: call it at sta
     return OpenFgaClient(config)
 
 async def fga_allows(fga: OpenFgaClient, who: Principal, action: str, art: Article) -> bool:
-    if action not in ("read", "update"):  # OpenFGA answers 400 for a relation the model lacks
-        return False
+    if art.tenant_id != who.tenant_id or action not in ("read", "update"):
+        return False  # the tenant is in no tuple; OpenFGA answers 400 for a relation the model lacks
     res = await fga.check(ClientCheckRequest(user=f"user:{who.id}", relation=action,
                                              object=f"article:{art.id}"))
     return res.allowed is True
@@ -191,18 +191,19 @@ const fga = new OpenFgaClient({ apiUrl: process.env.FGA_URL, storeId: process.en
   retryParams: { maxRetry: 0 } }); // the SDK retries 3 times by default
 
 export async function fgaAllows(who: Principal, action: string, art: Article): Promise<boolean> {
-  if (action !== "read" && action !== "update") return false; // OpenFGA answers 400 for a relation the model lacks
+  if (art.tenantId !== who.tenantId || (action !== "read" && action !== "update")) return false;
   const res = await fga.check({ user: `user:${who.id}`, relation: action, object: `article:${art.id}` });
   return res.allowed === true;
 }
 ```
 
-Both runtimes ran 120 cases (6 principals, 4 articles, 5 actions, among them no role, an unknown role,
-`publish`, `READ`, `""` and a co-author from another tenant) on all three engines: every answer matched
-the rules, 8 allowed. Errors are raised, and the route turns them into a 503 ([Defense in depth, least
-privilege, fail-closed](../foundations/security-principles.md)); against a listener that never
-answered, the remote calls failed after 202–221 ms. Each OpenFGA SDK, left at its defaults, sent 4
-requests to a server answering 500.
+Both runtimes ran 175 cases (7 principals, 5 articles, 5 actions, among them no role, an unknown role,
+`publish`, `READ`, `""`, a co-author from another tenant, and a tenant-1 author asking from tenant 2) on
+all three engines: every answer matched the rules, 8 allowed. The wrappers compare tenants, which no
+tuple holds; without that, OpenFGA let that author in. Errors are raised, and the route turns them into
+a 503 ([Defense in depth, least privilege, fail-closed](../foundations/security-principles.md)); against
+a listener that never answered, the remote calls failed after 202–221 ms. Each OpenFGA SDK, left at its
+defaults, sent 4 requests to a server answering 500.
 
 **Decision latency**: 2,000 sequential decisions after 200 warm-up, three runs (ranges across runs), on an
 AMD Ryzen 7 5800X (8 cores, 16 threads); OPA 1.23.3 and OpenFGA v1.23.1 in Docker on it, over 127.0.0.1.
