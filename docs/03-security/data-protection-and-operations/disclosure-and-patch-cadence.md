@@ -37,12 +37,11 @@ calculation of the score".
 
 ## Why it exists (what came before)
 
-The OWASP Vulnerability Disclosure Cheat Sheet (read 2026-12-20) names the models: private disclosure,
-where details may never be published if the vendor ignores them, which "has lead to researchers getting
-fed up" and turning to full disclosure; and coordinated disclosure, private first with publication after
-a patch, often under a deadline (it cites Project Zero's "90 days to make a patch available"). On the
-receiving side, patching ordered by CVSS base score is giving way to exploitation data and decision
-tables: BOD 26-04's table, below, has no CVSS column.
+The OWASP Vulnerability Disclosure Cheat Sheet (read 2026-12-20): private disclosure, ignored by
+vendors, "has lead to researchers getting fed up" and turning to full disclosure; coordinated
+disclosure publishes after a patch, often under a deadline (Project Zero's "90 days to make a patch
+available"). Patching ordered by CVSS base score is giving way to exploitation data and decision
+tables: BOD 26-04's, below, has no CVSS column.
 
 ## Smallest example
 
@@ -88,7 +87,7 @@ def security_txt() -> PlainTextResponse:
     return PlainTextResponse(SECURITY_TXT, headers={"Cache-Control": "max-age=86400"})
 
 FIELD = re.compile(r"expires:[ \t]*(.*?)[ \t]*\r?", re.IGNORECASE | re.ASCII)
-STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+STAMP = re.compile(r"(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 def expires(text: str) -> datetime:
     values = [m.group(1) for line in text.split("\n") if (m := FIELD.fullmatch(line))]
     if len(values) != 1 or not STAMP.fullmatch(values[0]):
@@ -113,8 +112,8 @@ app.get("/.well-known/security.txt", (_req, res) => {
   res.type("text/plain").set("Cache-Control", "max-age=86400").send(SECURITY_TXT);
 });
 
-const FIELD = /^expires:[ \t]*(.*?)[ \t]*\r?$/i;
-const STAMP = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/;
+const FIELD = /^expires:[ \t]*([\s\S]*?)[ \t]*\r?$/i;
+const STAMP = /^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/;
 export function expires(text: string): Date {
   const values = text.split("\n").flatMap((line) => FIELD.exec(line)?.[1] ?? []);
   const value = values.length === 1 ? values[0]! : "";
@@ -140,10 +139,11 @@ test("Expires is 30 to 365 days away", () => {
 
 Checked (uvicorn 0.58.0, Node 24.24.0): both served the file byte for byte, `GET` and `HEAD` 200,
 `text/plain; charset=utf-8`; a trailing slash and `Security.txt` 404 in both (an encoded
-`security%2Etxt`: 200 in Starlette, 404 in Express). `expires` agreed on 26 inputs: CRLF, a tab and any
-case of the field name accepted; two `Expires` lines, none, a bare date, `+00:00`, fractions, lower-case
-`t`/`z` (which RFC 3339 allows), 2027-02-30, `24:00`, `23:59:60`, non-ASCII digits and `Expireſ`
-rejected (Python needed `re.ASCII` for the last).
+`security%2Etxt`: 200 in Starlette, 404 in Express). `expires` agreed on 36 inputs: CRLF, a tab and any
+case of the field name accepted; two `Expires` lines (also when the second holds CR, U+2028 or U+2029,
+which JavaScript's `.` does not match, hence `[\s\S]`), none, a bare date, `+00:00`, fractions,
+lower-case `t`/`z` (which RFC 3339 allows), 2027-02-30, `24:00`, `23:59:60`, year 0000 (Python has no
+year 0, hence `(?!0000)`), non-ASCII digits and `Expireſ` rejected (Python needed `re.ASCII` for that).
 
 **The policy behind `Policy:`** states scope, what testing is allowed, a safe-harbour promise not to
 pursue good-faith research inside that scope, expected response times, and whether there is a reward.
@@ -156,7 +156,8 @@ The feeds: GitHub's advisory database and OSV for packages, distribution tracker
 vendor bulletins for managed services, the KEV catalog. An OSV record lists affected packages with
 version ranges as `introduced` and `fixed` events. Dependabot alerts, `npm audit` and `pip-audit`
 match records against a lockfile; a team with several ecosystems may match its stored SBOMs itself.
-Alert fatigue is the cost: `pip-audit` gave 16 rows for 8 advisories, and one flaw carries three IDs.
+Alert fatigue is the cost: duplicate rows ([Supply chain](supply-chain-security.md)'s `pip-audit` run),
+and one flaw under three IDs.
 Deduplicate on aliases, route each finding to the service's owner, and close unreachable ones with a
 note.
 
@@ -185,10 +186,14 @@ automatable: "Fix on system upgrade". This topic's own windows, for a team that 
 
 | Finding | Window | Path |
 |---|---|---|
-| In the KEV, or exploited, and reachable by untrusted input | 72 hours | emergency |
+| In the KEV or exploited in the wild, and reachable by untrusted input | 72 hours | emergency |
 | Reachable, an attacker gains control of the service or its data | 7 days | normal release, first in line |
 | Reachable, partial impact (one feature, denial of service) | 30 days | normal release |
-| Not reachable from untrusted input, or dev-only | next scheduled upgrade, at most 90 days | update bot |
+| In the KEV or exploited, but not reachable | 30 days | normal release |
+| Not reachable and not exploited, or dev-only | next scheduled upgrade, at most 90 days | update bot |
+
+Within a window, CVSS-BTE sets the order and EPSS breaks ties. A public proof of concept is not
+exploitation: it moves a finding to the front of its window, not into the first row.
 
 The **emergency path** is decided before it is needed: who may approve a release outside the window,
 which checks may be skipped and which may not, how to roll back, and a mitigation when there is no
@@ -283,10 +288,12 @@ cooldown when tests pass; review majors, new dependencies and new install script
 
 ### What would change the answer
 
-- **Can untrusted input reach the vulnerable code?** If yes, the window is days, and weeks only with a
-  mitigation in place. If no, it waits for the next scheduled upgrade, with the reason recorded.
-- **Is it in the KEV, or is an exploit public?** If yes, the emergency path, whatever the CVSS score.
-  If no, the window follows exposure and impact, and EPSS orders findings within it.
+- **Can untrusted input reach the vulnerable code?** If yes, one of the reachable rows: 72 hours if it
+  is in the KEV or exploited, otherwise 7 days for control and 30 for partial impact. If no, 30 days if
+  it is in the KEV or exploited, otherwise the next scheduled upgrade, with the reason recorded.
+- **Is it in the KEV, or exploited in the wild?** If yes, 72 hours on the emergency path when reachable,
+  30 days when not, whatever the CVSS score. If no, the window follows reachability and impact; a
+  public proof of concept only moves the finding to the front of that window.
 - **Do the tests exercise what the service uses from the dependency?** If yes, auto-merge patch
   updates after a cooldown. If no, review them, or write those tests first.
 - **Does the team ship software that others run** (a library, a self-hosted product)? If yes, publish
@@ -300,10 +307,8 @@ cooldown when tests pass; review majors, new dependencies and new install script
 
 - **A dead contact, or a queue nobody owns.** Reports bounce or wait a month; the reporter takes it as
   refusal and publishes at their deadline.
-- **Alert fatigue.** Duplicates, unreachable findings and dev-only advisories bury the one in the
-  KEV; dismissals with no reason recorded hide it for good.
-- **A matcher that misses a range** (the Find the bug), or an SBOM that misses a component: silence
-  looks the same as safety.
+- **Alert fatigue**, where duplicates and dev-only advisories bury the one in the KEV, and **a matcher
+  or SBOM that misses something** (the Find the bug): either way, silence looks the same as safety.
 - **An emergency path first used in an emergency.** Rehearse it on a harmless update.
 - **Auto-merge of a malicious release**, after the cooldown or because security updates skip it.
 - **Cost:** a triage rota, a monitored mailbox, legal review of the policy, any bounty payouts, and

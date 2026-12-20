@@ -52,7 +52,7 @@ The entry `npm install content-thumbs@1.0.0 --save-exact` wrote (lockfile versio
 `package-lock.json` docs define `integrity` as "A `sha512` or `sha1` Standard Subresource Integrity
 string for the artifact that was unpacked in this location":
 
-```JSON
+```json
 "node_modules/content-thumbs": {
   "version": "1.0.0",
   "resolved": "http://127.0.0.1:47101/content-thumbs/-/content-thumbs-1.0.0.tgz",
@@ -88,7 +88,7 @@ required in --require-hashes mode, but they are missing from some requirements")
 The stand-in for a compromised dependency, on the local "public" registry. Its `marker.js` appends
 the **names** of environment variables matching `TOKEN|SECRET|PASSWORD|KEY` to a project file:
 
-```JSON
+```json
 { "name": "@vendor/pretty-bytes", "version": "1.0.0", "scripts": { "postinstall": "node marker.js" } }
 ```
 
@@ -101,7 +101,7 @@ any container restriction applies.
 npm 11.21.3 records approvals in `package.json`; `npm install-scripts approve <pkg>` writes them,
 pinned to the installed version by default:
 
-```JSON
+```json
 "allowScripts": { "sqlite3@6.0.1": true, "@vendor/pretty-bytes": false }
 ```
 
@@ -158,7 +158,7 @@ A software bill of materials lists a build's components with versions, package U
 `npm sbom --sbom-format cyclonedx` emitted CycloneDX 1.5 (`spdx`: SPDX 2.3); `cyclonedx-py`
 (cyclonedx-bom 9.0.2) emitted CycloneDX 1.6. One component:
 
-```JSON
+```json
 { "type": "library", "name": "semver", "version": "7.5.1", "purl": "pkg:npm/semver@7.5.1",
   "hashes": [{ "alg": "SHA-512", "content": "…" }] }
 ```
@@ -245,8 +245,10 @@ Fix: name the packages to build.
       - run: npm test
 ```
 
-The policy is the sturdier fix: with `"@vendor/pretty-bytes": false` in `allowScripts`, a plain
-`npm rebuild` skipped the stand-in.
+The sturdier fix is the policy in strict mode: `strict-allow-scripts=true` and `"sqlite3@6.0.1":
+true`, nothing else. Then a plain `npm rebuild` stopped with `ESTRICTALLOWSCRIPTS`, naming the
+stand-in and running no script, and so did `npm ci`; without the stand-in, `npm ci` built `sqlite3`.
+A `false` entry would stop only a package someone has already identified.
 
 </details>
 
