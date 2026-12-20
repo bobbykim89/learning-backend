@@ -160,17 +160,20 @@ taskset -c 4-7,12-15 locust -f locustfile.py,hooks.py --headless -u 22 -r 100 -t
 
 **Open against closed at the same nominal rate.** 400 req/s (91% of saturation): open at 400 req/s,
 against 40 closed users thinking 100 ms (40 / 0.1 s = 400 req/s if responses took no time). k6
-`http_req_duration`, 30 s measured, median of three runs [min–max]:
+`http_req_duration`, 30 s measured, median of three runs [min–max]. The closed users ran from the
+start of the warm-up, their first requests staggered across one think time:
 
 ```text
-model                     completed req/s       p50 ms              p99 ms
-open, 400 req/s           400.0 [400.0–400.0]   4.90 [4.88–4.93]    10.11 [9.65–10.28]
-closed, 40 users, 100 ms  379.7 [379.6–379.9]   4.62 [4.59–4.62]    11.12 [9.99–11.19]
+model                     completed req/s       p50 ms              p99 ms               p99.9 ms
+open, 400 req/s           400.0 [400.0–400.0]   4.94 [4.91–4.94]    11.02 [9.76–11.13]   22.06 [18.42–33.15]
+closed, 40 users, 100 ms  379.4 [379.4–379.6]   4.64 [4.60–4.65]    9.65 [9.40–10.44]    16.76 [15.42–23.06]
 ```
 
 The closed run delivered 5% less load than its nominal rate, because each user's cycle is think time
-plus response time, and its median was lower because the service was less busy. The p99 spreads
-overlap: no difference measured. In steady state, the two models agree about the tail.
+plus response time, and its median was lower because the service was less busy. At p99 and p99.9 the
+spreads overlap: in steady state, no difference was measured in the tail. An earlier closed script
+started all 40 users as the window opened: 28–30 requests over 30 ms in its first 90 ms (40 at about
+2 ms of CPU each) put its p99.9 at 62.9 ms [59.3–63.8]. That was the script's start, not the model.
 
 **A 3 s stall.** At 220 req/s (50%), the service was stopped with `SIGSTOP` about 24 s into each run
 and resumed 3 s later. Requests in the measured window, and their latency (for k6's open model,
@@ -180,11 +183,11 @@ and resumed 3 s later. Requests in the measured window, and their latency (for k
 generator                         sent    not sent        p90 ms                  p99 ms
 k6 open, 100 VUs preallocated     6,318   283 dropped     157.8 [151.6–164.3]     2,873.9 [2,869.1–2,874.0]
 k6 open, 700 VUs preallocated     6,601   0 dropped       919.4 [917.3–1,373.1]   3,923.8 [2,924.8–3,932.3]
-k6 closed, 22 users, 100 ms       5,711   (889 fewer)     4.83 [4.77–4.89]        8.86 [8.55–10.96]
+k6 closed, 22 users, 100 ms       5,713   (887 fewer)     4.48 [4.44–4.49]        7.24 [6.84–8.00]
 Locust, 22 users at 10/s each     5,892   (708 fewer)     40.15 [39.86–40.19]     48.33 [48.11–48.81]
 ```
 
-The closed client reported a p99 of 8.9 ms for a service that answered nothing for 3 s: 22 requests
+The closed client reported a p99 of 7.2 ms for a service that answered nothing for 3 s: 22 requests
 waited, and the 660 that would have arrived during the stall were never sent. The stall shows only at
 p99.9, 2,999 ms in the closed run and 3,008 ms in Locust's, whose p99 moved from 48.64 ms without the
 stall to 48.33 ms with it. The open run with enough virtual users sent all 6,601 and put the stall
@@ -264,7 +267,7 @@ an internal client behind a pool of ten connections, a queue consumer), their ra
 service slows, and an open test overstates the load. It is self-limiting, so it cannot bury a fragile
 staging service, and "how many concurrent users" is the number product owners ask about. Schroeder et
 al.: a partly-open system behaves like a closed one "when the expected number of requests per session is
-large". Against: it hides stalls (8.86 ms p99 across a 3 s outage) and cannot show the queue past
+large". Against: it hides stalls (7.24 ms p99 across a 3 s outage) and cannot show the queue past
 saturation, because it stops sending. For open: it is the only model that shows what independent users
 see during a stall or past saturation. Against: the generator must be sized for the worst case (700
 virtual users where 100 sufficed in steady state); it can tip a service into collapse, as one 400 req/s
@@ -308,7 +311,9 @@ req/s sent over a window holding the stall, 217.7 without); and here its own tim
 - **Collapse past the edge.** One run at 91% of saturation never recovered from a transient: the pool
   timed out after 5 s, 1,999 requests failed, completions fell to 137/s. See [Phase 7 —
   Backpressure](../07-reliability-and-operations/backpressure.md).
-- **Warm-up in the window.** First requests pay for connections, imports and JIT; discard them.
+- **Warm-up in the window.** First requests pay for connections, imports and JIT, and closed users
+  started together arrive as one burst: discard the warm-up, and keep the same users running into the
+  window.
 - **Cost:** a dedicated generator box, a staging copy with production-shaped data, and three runs per
   number. A test aimed at a shared environment or a third-party API is load on someone else.
 

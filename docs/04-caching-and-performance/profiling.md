@@ -54,7 +54,7 @@ Profiling, Ren et al., 2010).
 ## Smallest example
 
 Setup: the [reference workload](load-testing.md#the-reference-workload); AMD Ryzen 7 5800X, 16 logical
-CPUs; the profiled code pinned to two physical cores. First, one runtime's profiler over pure CPU work:
+CPUs; code run on the host pinned to two physical cores. First, one runtime's profiler over pure CPU work:
 rendering the stream's first 2,000 articles, once without and once with the profiler.
 
 ```python
@@ -149,6 +149,10 @@ py-spy record --pid $PID --idle --format raw --output spy.txt --duration 42
 node --cpu-prof --cpu-prof-dir=prof dist/server.js
 node --prof --logfile=v8.log --no-logfile-per-isolate dist/server.js && node --prof-process v8.log
 ```
+
+The four container rows ran on Docker Desktop: in its VM, on four vCPUs (`--cpuset-cpus 0,1,8,9`) that
+float across the host's CPUs, with py-spy sharing them with the service. Compare them with each other,
+not with the host rows.
 
 ```text
 profiler                          CPU per request        p50 ms               p99 ms
