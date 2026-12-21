@@ -7,10 +7,10 @@ updated: 2026-12-20
 
 ## What it is
 
-Why a cache works, how big it must be, and what a hit is worth. Cache layers and patterns are Parts B
-and C ([The full cache hierarchy](cache-hierarchy.md), [Caching patterns](caching-patterns.md)); the
-decision not to cache is [Knowing when _not_ to cache](when-not-to-cache.md). Four terms, used with
-these meanings throughout Phase 4:
+Why a cache works, how big it must be, and what a hit is worth. Cache layers and patterns are [The full
+cache hierarchy](cache-hierarchy.md) and [Caching patterns](caching-patterns.md); the decision not to
+cache is [Knowing when _not_ to cache](when-not-to-cache.md). Four terms, used with these meanings
+throughout Phase 4:
 
 - **Hit ratio (h):** hits divided by lookups, over a stated window after the cache has warmed. Requests
   that never consult the cache (a write, an uncacheable response) are in neither count.
@@ -287,7 +287,7 @@ cache](when-not-to-cache.md).
 at every size (8.9 points better than LRU at 1%). Against: counts outlive popularity, so yesterday's
 hit stays cached unless counts are aged, and it cost more to run (1.6–3.0 s per million requests in the
 Python simulation against 0.2 s for LRU). For LRU: it adapts at once to shifting popularity and bursts,
-which this stream does not have, and it is cheap. Real policies mix the two; Part B's [Redis
+which this stream does not have, and it is cheap. Real policies mix the two; [Redis
 fundamentals](redis-fundamentals.md) covers the ones a server offers.
 
 **Bigger or smaller.** Each doubling bought a similar 6–8 points, so the gain per megabyte falls as the

@@ -30,7 +30,7 @@ Start here when you are facing a decision rather than studying a topic. Each ent
 - **Why is this query slow: the plan, the statistics, or something outside the query?** — [Reading EXPLAIN ANALYZE](02-data/performance/explain-analyze.md), [Query planner statistics](02-data/performance/query-planner-statistics.md), [Finding slow queries](02-data/performance/finding-slow-queries.md)
 - **How big should the connection pool be, and is an external pooler needed?** — [Connection pooling](02-data/performance/connection-pooling.md), [WSGI vs ASGI and Node clustering](00-mental-models/wsgi-asgi-and-clustering.md)
 - **ORM, query builder, or raw SQL?** — [The ORM landscape](02-data/orms-and-access-layers/orm-landscape.md), [What an ORM does](02-data/orms-and-access-layers/what-an-orm-does.md), [Raw SQL safely](02-data/orms-and-access-layers/raw-sql-safely.md)
-- **Lazy loading, a join, or a second batched query for related rows?** — [The N+1 problem](02-data/orms-and-access-layers/n-plus-one.md), [What an ORM does](02-data/orms-and-access-layers/what-an-orm-does.md), [GraphQL and DataLoader](05-api-design/graphql-basics.md), [Joins, window functions, CTEs](02-data/relational-fundamentals/sql-beyond-crud.md)
+- **Lazy loading, a join, or a second batched query for related rows?** — [The N+1 problem](02-data/orms-and-access-layers/n-plus-one.md), [What an ORM does](02-data/orms-and-access-layers/what-an-orm-does.md), [GraphQL and DataLoader](05-api-design/graphql-basics.md), [Joins, window functions, CTEs](02-data/relational-fundamentals/sql-beyond-crud.md), [Common wins](04-caching-and-performance/common-performance-wins.md)
 - **Load whole entities, or select only the columns this caller needs?** — [Query result mapping](02-data/orms-and-access-layers/result-mapping-and-overfetching.md), [DTOs vs domain models vs DB rows](01-architecture/dtos-vs-domain-models.md), [Filtering and field selection](05-api-design/filtering-and-field-selection.md)
 - **Which migration tool, and should it follow the ORM?** — [Migration tooling](02-data/schema-evolution/migration-tooling.md), [The ORM landscape](02-data/orms-and-access-layers/orm-landscape.md)
 - **Can this schema change ship in one deploy, or does it need expand, migrate, contract?** — [Zero-downtime schema changes](02-data/schema-evolution/zero-downtime-migrations.md), [Dangerous migrations](02-data/schema-evolution/dangerous-migrations.md), [Deployment strategies](08-infrastructure-and-delivery/deployment-strategies.md)
@@ -79,7 +79,7 @@ Start here when you are facing a decision rather than studying a topic. Each ent
 - **How busy can this service run before latency climbs?** — [Queueing theory](04-caching-and-performance/queueing-theory.md), [Load testing](04-caching-and-performance/load-testing.md), [Capacity planning](07-reliability-and-operations/capacity-planning.md)
 - **Where is the time going, and which tool finds it?** — [Profiling](04-caching-and-performance/profiling.md), [Finding slow queries](02-data/performance/finding-slow-queries.md), [Blocking the event loop](00-mental-models/blocking-the-event-loop.md)
 - **Open or closed workload model for this load test?** — [Load testing](04-caching-and-performance/load-testing.md), [Queueing theory](04-caching-and-performance/queueing-theory.md)
-- **Is a cache worth it here at all?** — [Cache theory](04-caching-and-performance/cache-theory.md), [Knowing when not to cache](04-caching-and-performance/when-not-to-cache.md), [Common performance wins](04-caching-and-performance/common-performance-wins.md)
+- **Is a cache worth it here at all?** — [Cache theory](04-caching-and-performance/cache-theory.md), [Knowing when not to cache](04-caching-and-performance/when-not-to-cache.md), [Common wins](04-caching-and-performance/common-performance-wins.md)
 
 ## Concurrency and runtimes
 
@@ -98,7 +98,7 @@ Start here when you are facing a decision rather than studying a topic. Each ent
 
 - **Which HTTP version should I terminate, and where?** — [HTTP/1.1 vs HTTP/2 vs HTTP/3](00-mental-models/http-versions.md), [Load balancers and proxies](08-infrastructure-and-delivery/load-balancers-and-proxies.md)
 - **Do I raise the open-files limit, or is something leaking descriptors?** — [Sockets and file descriptors](00-mental-models/sockets-and-file-descriptors.md)
-- **Keep connections alive and pooled, or open one per request?** — [TCP fundamentals](00-mental-models/tcp-fundamentals.md), [Request lifecycle](00-mental-models/request-lifecycle.md), [Connection pooling](02-data/performance/connection-pooling.md)
+- **Keep connections alive and pooled, or open one per request?** — [TCP fundamentals](00-mental-models/tcp-fundamentals.md), [Request lifecycle](00-mental-models/request-lifecycle.md), [Connection pooling](02-data/performance/connection-pooling.md), [Common wins](04-caching-and-performance/common-performance-wins.md)
 - **Terminate TLS at the edge, or encrypt the internal hops too?** — [TLS fundamentals](00-mental-models/tls-fundamentals.md), [Service-to-service auth](03-security/authorization/service-to-service-auth.md)
 - **Should I hand-roll this protocol, or use an existing one?** — [The lifecycle of a request](00-mental-models/request-lifecycle.md), [Designing a protocol](11-advanced/protocol-design.md)
 

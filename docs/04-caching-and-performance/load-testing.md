@@ -48,8 +48,10 @@ current examples:
 
 **What to check in every run**, before reading a single percentile: completed rate equal to offered
 rate; for an open-model run, k6's `dropped_iterations` at 0 (an iteration k6 could not start on schedule
-because no virtual user was free is counted there, not measured); no errors; the generator's own CPU well
-under its share; the warm-up excluded; three runs, with the spread stated.
+because no virtual user was free is counted there, not measured); no errors; in-flight requests, or the
+p99 per third of the window, not rising; the generator's own CPU well under its share; the warm-up
+excluded; three runs, with the spread stated; and comparisons only between runs interleaved in one
+session (two clean sets at 400 req/s from two sessions gave p99 9.76–11.13 and 11.70–12.90 ms).
 
 ### The reference workload
 
@@ -76,7 +78,9 @@ and the exact commands live in the scratchpad, not in this repository.
 - **Saturation throughput**, measured here: the highest offered rate at which three runs all had no
   dropped iteration, no error, and a completed rate within 1% of the offered rate, while the next step up
   failed at least one run. **Python 440 req/s; Node 3,000 req/s.** Later topics state rates as a fraction
-  of these.
+  of these. Each is the clean-run threshold from one session, a reference point, not a ceiling or a safe
+  rate: a later Python sweep passed the same test at 484 req/s while its queue grew ([past
+  saturation](queueing-theory.md#smallest-example)).
 - **Machine.** AMD Ryzen 7 5800X, 8 cores and 16 logical CPUs. Service and generator ran on separate
   physical cores; PostgreSQL ran in Docker Desktop's VM, whose threads float over every CPU along with
   other containers and the desktop. That shows up as noise: 2 of 6 Python runs at 400 req/s were
@@ -177,7 +181,9 @@ started all 40 users as the window opened: 28–30 requests over 30 ms in its fi
 
 **A 3 s stall.** At 220 req/s (50%), the service was stopped with `SIGSTOP` about 24 s into each run
 and resumed 3 s later. Requests in the measured window, and their latency (for k6's open model,
-`iteration_duration`, which starts when the iteration was due; otherwise the tool's request timer):
+`iteration_duration`, timed from the iteration's start; in the 700-user runs starts stayed on schedule
+through the stall, the largest gap between them 7.8–14.5 ms; otherwise the tool's request timer). The
+closed row was measured in a later session than the other three:
 
 ```text
 generator                         sent    not sent        p90 ms                  p99 ms
@@ -189,12 +195,13 @@ Locust, 22 users at 10/s each     5,892   (708 fewer)     40.15 [39.86–40.19] 
 
 The closed client reported a p99 of 7.2 ms for a service that answered nothing for 3 s: 22 requests
 waited, and the 660 that would have arrived during the stall were never sent. The stall shows only at
-p99.9, 2,999 ms in the closed run and 3,008 ms in Locust's, whose p99 moved from 48.64 ms without the
-stall to 48.33 ms with it. The open run with enough virtual users sent all 6,601 and put the stall
-into p90. With 100 preallocated, k6 could not start new users fast enough, dropped 283 iterations, and
-its p90 fell to 158 ms: the open model had become partly closed, and `dropped_iterations` was the only
-sign. In two of the 700-user runs, `http_req_duration`'s p99 was 1.8 s against `iteration_duration`'s
-3.9 s: up to 2.1 s fell outside the request timer, for a reason not established.
+p99.9, 2,999 ms in the closed run and 3,008 ms in Locust's, whose p99 showed no difference measured:
+48.64 ms [48.48–48.87] without the stall, 48.33 [48.11–48.81] with it. The open run with enough
+virtual users sent all 6,601 and put the stall into p90. With 100 preallocated, k6 could not start new
+users fast enough, dropped 283 iterations, and its p90 fell to 158 ms: the open model had become
+partly closed, and `dropped_iterations` was the only sign. In two of the 700-user runs,
+`http_req_duration`'s p99 was 1.8 s against `iteration_duration`'s 3.9 s: up to 2.1 s fell outside
+the request timer, for a reason not established.
 
 **Which keys.** The same 220 req/s with three key streams, three runs each (the script without its
 `name` tag, so each result carried its ID):
@@ -209,12 +216,13 @@ uniform over 100,000 IDs        3.02 [3.02–3.03]    4.37 [4.32–4.47]    4,93
 The single hot ID looked 12% slower at p50, because that article's body is 6,063 bytes against a
 5,278-byte mean, and it never left PostgreSQL's buffer cache: it measured one article and a cache.
 Uniform keys read far more blocks from outside `shared_buffers` (the counter is database-wide, so
-autovacuum may explain the one 2,202). With a cache in front, as in Parts B and C, one key measures
-only the cache.
+autovacuum may explain the one 2,202). With a cache in front (see [Caching patterns](caching-patterns.md)),
+one key measures only the cache.
 
 ### Find the bug
 
-A quick test of the article endpoint at half of saturation, using the reference stream:
+A quick test of the article endpoint at half of saturation, using the reference stream; the first 10 s
+are dropped as warm-up when the CSV is read:
 
 ```javascript
 import http from "k6/http";
@@ -271,9 +279,10 @@ large". Against: it hides stalls (7.24 ms p99 across a 3 s outage) and cannot sh
 saturation, because it stops sending. For open: it is the only model that shows what independent users
 see during a stall or past saturation. Against: the generator must be sized for the worst case (700
 virtual users where 100 sufficed in steady state); it can tip a service into collapse, as one 400 req/s
-run did; and k6 starts iterations evenly spaced (gaps of 4.545 ms, SD 0.601 ms, at 220 req/s), smoother
-than independent arrivals, which [queueing theory](queueing-theory.md) shows queue more. Recommendation:
-open for public traffic, closed only where the real callers are a fixed pool; write down which.
+run did; and k6 starts iterations evenly spaced (gaps of 4.545 ms at 220 req/s, 89–91% of them within
+1 ms of that in whole-millisecond timestamps), smoother than independent arrivals, which [queueing
+theory](queueing-theory.md) shows queue more. Recommendation: open for public traffic, closed only
+where the real callers are a fixed pool; write down which.
 
 **k6 or Locust.** For k6: open-model executors, raw per-request output, and a cheap generator. Against:
 its JavaScript runs on k6's own runtime with k6's modules, not Node's, so a team's existing client code
@@ -305,9 +314,9 @@ req/s sent over a window holding the stall, 217.7 without); and here its own tim
   gave 26.5 ms in one 15 s run. Calibrate a generator against a known-fast target before trusting it.
 - **A timer that starts late.** k6's `http_req_duration` missed up to 2.1 s of a stall that
   `iteration_duration` caught: with one request per iteration, read `iteration_duration`.
-- **Shared CPUs.** Generator and service on SMT siblings, or an unpinned neighbour such as a container
-  VM, move every number: the same 400 req/s gave p99 11.7–12.9 ms in one set of runs and 41–710 ms in
-  another.
+- **Shared CPUs and noise.** Generator and service on SMT siblings, or an unpinned neighbour such as a
+  container VM, can move every number. Here they were on separate physical cores, and the same 400 req/s
+  still gave p99 11.7–12.9 ms in one set of runs and 41–710 ms in another, for causes not isolated here.
 - **Collapse past the edge.** One run at 91% of saturation never recovered from a transient: the pool
   timed out after 5 s, 1,999 requests failed, completions fell to 137/s. See [Phase 7 —
   Backpressure](../07-reliability-and-operations/backpressure.md).

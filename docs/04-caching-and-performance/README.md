@@ -95,16 +95,16 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 
 > `in-process-caching.md` covers per-instance caches and how instances drift apart; why instances should hold no state that matters is [Phase 10 — Statelessness](../10-scaling/statelessness.md).
 
-> `cache-theory.md` covers locality, working sets and hit-ratio economics; the decision and the cases against caching are in [`when-not-to-cache.md`](when-not-to-cache.md).
+> `cache-theory.md` covers locality, working sets and hit-ratio economics; the decision and the cases against caching are in [Knowing when not to cache](when-not-to-cache.md).
 
-> `http-caching.md` covers the directives, validators and `Vary`; shared-cache keys, purging and stale serving are in [`cdn-caching.md`](cdn-caching.md).
+> `http-caching.md` covers the directives, validators and `Vary`; shared-cache keys, purging and stale serving are in [CDN caching](cdn-caching.md).
 
-> `redis-fundamentals.md` covers structures, TTLs and eviction for a cache; other uses of the same server are in [`redis-beyond-caching.md`](redis-beyond-caching.md).
+> `redis-fundamentals.md` covers structures, TTLs and eviction for a cache; other uses of the same server are in [Redis beyond caching](redis-beyond-caching.md).
 
-> `cache-key-design.md` covers namespacing and versioned keys as a mechanism; choosing when and how entries die is in [`cache-invalidation.md`](cache-invalidation.md).
+> `cache-key-design.md` covers namespacing and versioned keys as a mechanism; choosing when and how entries die is in [Invalidation strategies](cache-invalidation.md).
 
-> `cache-stampede.md` covers many requests recomputing one expiring key; absent keys, hot keys and sharding are in [`cache-failure-patterns.md`](cache-failure-patterns.md).
+> `cache-stampede.md` covers many requests recomputing one expiring key; absent keys, hot keys and sharding are in [Negative caching, hot keys, cache penetration, sharding a cache](cache-failure-patterns.md).
 
-> `caching-patterns.md` covers where reads and writes go; the staleness each pattern produces, and the budget for it, is in [`cache-consistency.md`](cache-consistency.md).
+> `caching-patterns.md` covers where reads and writes go; the staleness each pattern produces, and the budget for it, is in [Consistency implications](cache-consistency.md).
 
-> `latency-statistics.md` covers percentile maths and tail amplification; generating load and the measuring errors it can introduce are in [`load-testing.md`](load-testing.md).
+> `latency-statistics.md` covers percentile maths and tail amplification; generating load and the measuring errors it can introduce are in [Load testing](load-testing.md).

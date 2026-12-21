@@ -165,7 +165,8 @@ spaced arrivals, and at three rates a Poisson-like schedule: k6 schedules ten ti
 when a fixed hash of the iteration's index falls below 1/10 (ca² 0.88–0.91, 0.89 used; the same
 requests every run). ρ is the service process's CPU seconds per second. Model inputs: S = 2.10 ms (CPU
 per request at 90%); D = 1.00 ms (the mean at 50% minus S, taken as no wait); cs² = 0.055 (render time's
-variance, 0.242 ms², over S², the rest of the work taken as constant). Predicted mean = D + S + wait:
+variance, 0.242 ms², over S², the rest of the work taken as constant). Mean and p99 are of the requests
+the measured scenario sent. Predicted mean = D + S + wait:
 
 ```text
 offered         ρ      mean ms               M/M/1   Kingman   p99 ms
@@ -176,14 +177,15 @@ offered         ρ      mean ms               M/M/1   Kingman   p99 ms
 396 (90%)       0.83   4.95 [4.94–4.97]      13.33   3.38      9.36 [9.30–9.58]
 440 (100%)      0.92   6.83 [6.67–6.96]      27.20   3.76      18.14 [16.64–24.12]
 484 (110%)      1.00   64.87 [25.02–68.78]   —       —         135.85 [46.78–136.91]
-528 (120%)      1.00   1,426 [1,377–1,448]   —       —         2,180 [2,139–2,196]
+528 (120%)      1.00   ≥1,426 [1,377–1,448]  —       —         ≥2,180 [2,139–2,196]
 Poisson-like:
 220 (50%)       0.47   4.42 [4.39–4.42]      4.96    3.98      10.20 [9.75–10.27]
 308 (70%)       0.65   5.76 [5.70–5.79]      6.99    4.94      16.29 [15.22–17.52]
 396 (90%)       0.83   9.65 [9.65–9.72]      13.33   7.94      36.96 [34.87–40.46]
 ```
 
-The curve has the predicted shape: flat to about 70%, then steep. M/M/1 overstated every point,
+≥: at 528 req/s k6 dropped 1,195–1,225 iterations, so that row's latencies are a lower bound. The
+curve has the predicted shape: flat to about 70%, then steep. M/M/1 overstated every point,
 consistent with neither k6's arrivals nor this service time being exponential. Kingman with the
 measured inputs understated: 3.38 ms at 90% where 4.95 was measured, 7.94 where Poisson-like arrivals
 gave 9.65; cause not established. The service departs from the model: its event loop interleaves the
@@ -193,8 +195,9 @@ arrivals doubled the mean and quadrupled p99 (36.96 against 9.36 ms). Why the me
 mean at 50% is not established either.
 
 **Little's law on the service.** λ = completions per second in the window, W = the mean latency of
-those requests, against L sampled at 30,000 random instants in the window (seed 13: a fixed 1 ms grid
-aliased with k6's whole-millisecond timestamps and was off by up to 10%):
+those requests (at 528 req/s not the population of the rate table's mean, hence a different value),
+against L sampled at 30,000 random instants in the window (seed 13: a fixed 1 ms grid aliased with
+k6's whole-millisecond timestamps and was off by up to 10%):
 
 ```text
 run                   λ (per s)   W ms          λW                     L sampled              in flight: p99, max
@@ -215,11 +218,11 @@ pooling](../02-data/performance/connection-pooling.md).
 
 **Past saturation.** At 484 req/s, 110% of the 440 req/s reference value, all three runs passed the
 clean-run test that defines it (no dropped iteration, no error, completions 482.3–484.1 per second,
-within 1% of offered), where Task 2 had seen 460 req/s fail. Yet the CPU was fully busy, and in two runs
-of three the queue grew through the window (in flight 24 → 53 and 14 → 62, about 1–1.7 a second; p99
-per 10 s third 60 → 122 → 140 ms in run 1). A clean 30 s run does not show a queue that grows slowly,
-so 440 req/s is a reference point, not a ceiling or a safe rate. At 528 req/s completions fell to 465.0 [464.9–465.4]
-per second, and the queue grew until k6's cap of 1,000 virtual users was in flight and k6 dropped
+within 1% of offered), where the sweep that set it had seen 460 req/s fail. Yet the CPU was fully
+busy, and in two runs of three the queue grew through the window (in flight 24 → 53 and 14 → 62, about
+1–1.7 a second; p99 per 10 s third 60 → 122 → 140 ms in run 1). A clean 30 s run does not show a queue
+that grows slowly, so 440 req/s is a reference point, not a ceiling or a safe rate. At 528 req/s
+completions fell to 465.0 [464.9–465.4] per second, and the queue grew until k6's cap of 1,000 virtual users was in flight and k6 dropped
 1,195–1,225 iterations. The median latency rose from 0.59–0.68 s in the window's first 5 s to 2.11–2.15
 s in its last; only the cap set a ceiling, which Little's law puts at 1,000 / 465 per second = 2.15 s.
 Nothing in the service bounds its queue. A client timeout bounds the caller's wait, not the queue: an
@@ -335,7 +338,7 @@ against simulation; `Semaphore` and `BoundedSemaphore` over-release on CPython 3
   frequency scaling is a candidate, not measured); why throughput fell from 482.6 to 465.0 per second
   between 110% and 120% of saturation, with up to 1,000 connections open.
 - The Node service's curve: only Python was swept.
-- k6's default request timeout; how k6 schedules iterations when no virtual user is free.
+- k6's default request timeout.
 - How real traffic's arrivals compare with Poisson at the scale of seconds; measure before choosing ca².
 
 ## Sources

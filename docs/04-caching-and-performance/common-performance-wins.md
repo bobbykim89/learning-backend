@@ -118,11 +118,11 @@ Node    upstream, per request    1.41 [1.40–1.42]     2.25 [2.21–2.43]      
 
 Reuse won everywhere, by different amounts. Python's per-request `httpx` client cost 4.7 ms of CPU:
 `cProfile` put 3.2 ms in `load_verify_locations`, loading certificates into a TLS context for a
-plain-HTTP call. Node's per-request agent cost 0.3 ms of CPU and 0.22 ms of median, about what a
-loopback TCP handshake costs. A new PostgreSQL connection added 7 ms to the median in both runtimes. In
-every Node per-request database run, from 35.1 s in, about 10,500 connections after the start, new
-connections failed (a rerun logged `Connection terminated unexpectedly`): 1,468–1,479 requests got a
-500, and the latencies above are of the rest. That is consistent with a limit in Docker Desktop's port
+plain-HTTP call. Node's per-request agent cost 0.3 ms of CPU and 0.22 ms of median. A new PostgreSQL
+connection added 7 ms to the median in both runtimes. In every Node per-request database run, from
+35.1 s in, about 10,500 connections after the start, new connections failed (a rerun logged
+`Connection terminated unexpectedly`): 1,468–1,479 requests got a 500, and the latencies above are of
+the rest. That is consistent with a limit in Docker Desktop's port
 forwarding; the cause was not established. Python, opening 1,760 per run, never reached it. After each
 per-request run, 1,600–1,700 (Python) and 7,300–8,500 (Node) host sockets sat in `TIME_WAIT`.
 
@@ -220,9 +220,9 @@ function encode(body: Buffer, acceptEncoding: string): [Buffer, Record<string, s
 }
 ```
 
-Cost and gain per body, on the stream's first 2,000 article bodies (mean 6,242 bytes), CPU time per
-body, three rounds, median [min–max]; sizes are Python's (Node's Brotli output was identical, its gzip
-output within 0.7%):
+Cost and gain per response body, on the JSON responses for the stream's first 2,000 articles (mean
+6,242 bytes), CPU time per body, three rounds, median [min–max]; sizes are Python's (Node's Brotli
+output was identical, its gzip output within 0.7%):
 
 ```text
 coding, level          compressed size    Python µs per body    Node µs per body
@@ -324,7 +324,8 @@ or CDN rather than in every service.
 - **How fast is the client's link?** On a slow or metered link compression pays: 4,081 bytes is 3.3 ms at
   10 Mbit/s. Between services in one data centre it costs more CPU than it saves time.
 - **How often is the call made?** A few calls a minute can afford a client per call; hundreds a second
-  need a shared one, and churn showed failures at 300 new connections a second here.
+  need a shared one. Here, opening 300 database connections a second, new ones began to fail after
+  about 10,500 had been opened, for a cause not established.
 
 ## Failure modes & operational cost
 

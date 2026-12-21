@@ -15,11 +15,8 @@ Three terms, used with these meanings throughout Phase 4:
 - **Latency:** the time from a request's intended start to the last byte of its response, as the client
   sees it. A request that was due but not sent, because the client was stuck, is late from when it was
   due ([coordinated omission](load-testing.md)). Below, it is k6's `http_req_duration` in open-model runs
-  with no dropped iteration. In the evenly spaced runs `iteration_duration`, which also counts the script
-  and connection set-up, was 0.06–0.21 ms higher at p99: without a stall the two agree. [Load
-  testing](load-testing.md) reads `iteration_duration` because in a stall the request timer missed up to
-  2.1 s. The Poisson-like runs cannot use it: nine in ten of their iterations send nothing, which put
-  its p99 3.1–23.1 ms below `http_req_duration`'s.
+  with no dropped iteration; in the evenly spaced runs its p99 was 0.06–0.21 ms below
+  `iteration_duration`'s, and [Load testing](load-testing.md) explains why it reads the latter in a stall.
 - **Percentile:** the p-th percentile of n samples is the smallest sample with at least p% of the
   samples at or below it (the nearest-rank definition). p50 is the median; at most 1 request in 100 is
   slower than p99.
@@ -246,8 +243,9 @@ load to approximately 5%"; a BigTable hedge cut p99.9 "from 1,800ms to 74ms whil
 requests". Deadlines and cancelling the loser are [Phase 7 — Timeouts and deadlines](../07-reliability-and-operations/timeouts-and-deadlines.md).
 
 **Reporting a claim.** A latency number is checkable when it names the percentile, the window, the
-sample count and the spread: "p99 9.36 ms [9.30–9.58], three runs of 30 s, 11,880 requests each, Python
-reference service at 396 req/s (90% of saturation) on a Ryzen 7 5800X." Without all four, no comparison.
+sample count and the spread: "p99 9.36 ms [9.30–9.58], three runs of 30 s, 11,880–11,881 requests
+each, Python reference service at 396 req/s (90% of saturation) on a Ryzen 7 5800X." Without all four,
+no comparison.
 
 ### Find the bug
 
