@@ -42,10 +42,14 @@ in fixed memory.
 ## Smallest example
 
 Setup as in [Redis fundamentals](redis-fundamentals.md): Redis 8.12.2 without persistence, redis-py
-8.2.1 and node-redis 6.4.0 with explicit timeouts, PostgreSQL 18.7, all reached from the host through
-Docker Desktop's port forwarding, where one round trip to Redis cost about 0.4 ms (a `GET` of 6 KB, one
-at a time from Python: 412 µs per call over 20,000). Events are the reference stream's 1,000,000 reads,
-each given a reader drawn uniformly from 1–500,000 with `random.Random(23)`.
+8.2.1 and node-redis 6.4.0 over RESP2, PostgreSQL 18.7, all reached from the host through Docker
+Desktop's port forwarding, where one round trip to Redis cost about 0.4 ms (a synchronous `GET` of 6 KB
+from Python: 375 µs per call over 20,000, median of three runs [373–383]). Command timeouts were set per
+use, the same in both runtimes: 30 s for the leaderboard, sketch and PostgreSQL runs (synchronous
+redis-py, Python only, for bulk loads, connect timeout 1 s), 0.5 s for the meter, 1 s for the pipelines,
+and 2 s for the stream consumer, above its `BLOCK 1000` (with 0.1 s, redis-py raised `TimeoutError`
+after 0.1 s on an idle stream); connect timeouts were otherwise 0.1 s. Events are the reference stream's
+1,000,000 reads, each given a reader drawn uniformly from 1–500,000 with `random.Random(23)`.
 
 **A most-read leaderboard** (sorted set). `ZINCRBY reads 1 <article>` for all 1,000,000 events, then
 `ZREVRANGE reads 0 9 WITHSCORES`: the top ten matched an exact count, `26568` first with 82,444 reads,
@@ -62,9 +66,10 @@ top 10, index on (reads DESC, id)        0.331 [0.329–0.349] ms    0.378 [0.36
 ```
 
 Each increment cost PostgreSQL 2.5 times what `ZINCRBY` did, with every upsert committed and flushed
-(`synchronous_commit` and `fsync` on), where this Redis wrote nothing to disk. With an index on the
-count, PostgreSQL read the top ten as fast as Redis, by an index-only scan; without one it had to read
-all 80,808 rows. Both held the same counts and the same top ten.
+(`synchronous_commit` and `fsync` on; on Docker Desktop, to the VM's disk), where this Redis wrote
+nothing to disk. With an index on the count, PostgreSQL read the top ten as fast as Redis, by an
+index-only scan; without one it had to read all 80,808 rows. Both held the same counts and the same top
+ten.
 
 **Distinct readers** (HyperLogLog). `PFADD readers <reader>` per event, `PFCOUNT` against an exact
 Python set:
@@ -184,7 +189,7 @@ pipeline, consistent with the client writing every command before reading the re
 ### Find the bug
 
 A worker that counts reads from the stream above. `handle` is idempotent: it records each entry by its
-ID, so handling one twice does no harm.
+ID, so handling one twice does no harm. The client's command timeout is 2 s, above `BLOCK 1000`.
 
 ```python
 Handler = Callable[[bytes, dict[bytes, bytes]], Awaitable[None]]
@@ -230,7 +235,9 @@ Restarted with it, the worker handled all 10,000 and left 0 pending; the node-re
 own: the handled count stayed at 9,950, with 50 still pending on `c1`. For that case another consumer
 must claim idle entries: `XAUTOCLAIM reads counters c2 1000 0-0` moved the 50 to `c2` after 1 s and all
 10,000 were handled. In 8.12.2 `XREADGROUP ... CLAIM <min-idle-ms>` also returned another consumer's
-idle pending entries. The idempotent `handle` is what makes redelivery safe.
+idle pending entries: in a separate 5-entry run, `c2` with `CLAIM 1000` received all five that `c1` had
+left unacknowledged for 1.1 s, and they moved to `c2`'s pending list. The idempotent `handle` is what
+makes redelivery safe.
 
 </details>
 

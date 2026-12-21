@@ -45,12 +45,10 @@ policies"). The policies are what [Cache theory](cache-theory.md)'s LRU and LFU 
 
 ## Why it exists (what came before)
 
-A dictionary inside each service instance is the fastest lookup there is, but each instance holds its
-own copy, warms on its own and drifts from the others ([In-process caching](in-process-caching.md)).
-memcached moved the cache into a shared network server: one copy, sized apart from the service, for the
-cost of a round trip. Redis kept that shape and added data structures, server-side scripts, replication
-and optional persistence ([Redis beyond caching](redis-beyond-caching.md)). Below both sits the
-database's buffer pool ([The full cache hierarchy](cache-hierarchy.md)).
+A dictionary in each service instance is the fastest lookup, but each holds its own copy, warms alone
+and drifts ([In-process caching](in-process-caching.md)). memcached moved the cache into a shared
+server: one copy, sized apart from the service, for a round trip. Redis kept that shape and added
+structures, scripts and persistence ([Redis beyond caching](redis-beyond-caching.md)).
 
 ## Smallest example
 
@@ -181,15 +179,19 @@ allkeys-lru          0.4641 [0.4634–0.4658]  0.5049 LRU   0.7282 [0.7282–0.7
 allkeys-lfu          0.5861 [0.5859–0.5864]  0.5938 LFU   0.7684 [0.7678–0.7687]  0.7782 LFU
 allkeys-random       0.4619 [0.4602–0.4627]  0.4639 rand  0.6942 [0.6934–0.6944]  0.6962 rand
 allkeys-lrm          0.4579 [0.4568–0.4584]  0.4637 FIFO  0.6963 [0.6962–0.6963]  0.6965 FIFO
+volatile-lru         0.4634 [0.4621–0.4647]  0.5049 LRU   0.7284 [0.7282–0.7288]  0.7331 LRU
+volatile-lfu         0.5847 [0.5841–0.5865]  0.5936 LFU   0.7684 [0.7678–0.7685]  0.7782 LFU
+volatile-random      0.4613 [0.4595–0.4620]  0.4638 rand  0.6947 [0.6943–0.6951]  0.6969 rand
 volatile-ttl         0.4637 [0.4635–0.4638]  0.4636 FIFO  0.6966 [0.6964–0.6967]  0.6965 FIFO
+volatile-lrm         0.4578 [0.4570–0.4582]  0.4637 FIFO  0.6963 [0.6962–0.6963]  0.6965 FIFO
 top-k / Belady                               0.618 / 0.665                        0.806 / 0.850
 ```
 
 "First" admits keys until full and never evicts; "FIFO" evicts the oldest written. Five readings:
 
-- **`volatile-lru`, `-lfu`, `-random` and `-lrm` came within 0.15 points of their `allkeys-*` twins**
-  at both sizes (rows not shown), because every key had a TTL. With one TTL for all, `volatile-ttl`
-  evicts the oldest written, as `lrm` does when each key is written once: both matched FIFO.
+- **`volatile-lru`, `-lfu`, `-random` and `-lrm` came within 0.15 points of their `allkeys-*` twins**:
+  every key had a TTL. With one TTL for all, `volatile-ttl` and `lrm` (each key written once) evict the
+  oldest: both matched FIFO.
 - **`allkeys-lru` at 8 MB was 4.1 points below exact LRU, level with random**; 10 samples changed
   nothing. Exact LRU at about 1,000 entries keeps a key for about 1,736 requests (`cache-theory`'s T_C),
   0.1–0.2 s at replay speed, and `OBJECT IDLETIME` counts whole seconds. Paced at 250 requests a second
@@ -342,10 +344,9 @@ budget](cache-consistency.md) and its removal on change is [invalidation](cache-
 - **Memory beyond the data:** 12% over the JSON per string entry here, plus the empty server's 1.6 MB.
   Replication and append-only-file buffers are not counted against `maxmemory` (eviction page, section
   "Setting maxmemory for a replicated or persisted instance"), so a replicated instance needs headroom.
-- **Restart empties the cache:** without persistence a restarted Redis is empty, and the database takes
-  every read until the [working set](cache-theory.md) is back.
-- **Cost to run:** one more server, its memory, its monitoring (`INFO stats`, `evicted_keys`,
-  `expired_keys`, latency), its failover, and a client configuration in every service.
+- **A restart empties it:** all reads hit the database until the [working set](cache-theory.md) is back.
+- **Cost to run:** one more server, its memory, monitoring (`INFO stats`), failover, and client
+  settings.
 
 ## Open questions / to verify
 
