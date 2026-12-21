@@ -40,3 +40,11 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `session-storage.md` covers storing session state across instances, and sticky sessions; the security tradeoff (revocation, theft, where authentication state lives) is [Phase 3 — Session cookies vs JWTs](../03-security/authentication/sessions-vs-jwts.md).
 
 > `multi-region.md` covers the architecture that serves data residency; data residency as a legal requirement is [Phase 3 — Compliance orientation](../03-security/data-protection-and-operations/compliance-basics.md).
+
+> `edge-compute.md` covers running logic at the edge; caching responses at the CDN (keys, purging, stale serving) is [Phase 4 — CDN caching](../04-caching-and-performance/cdn-caching.md).
+
+> `read-replicas.md` covers read-your-own-writes through replica lag; read-your-own-writes through a cache is [Phase 4 — Cache consistency](../04-caching-and-performance/cache-consistency.md).
+
+> `sharding.md` covers sharding the system of record, where a lost shard is lost data; sharding a cache, where a lost shard is a miss, is [Phase 4 — Cache failure patterns](../04-caching-and-performance/cache-failure-patterns.md).
+
+> `statelessness.md` covers why instances should hold no state that matters; per-instance caches and how instances drift apart are [Phase 4 — In-process caching](../04-caching-and-performance/in-process-caching.md).

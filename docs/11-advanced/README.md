@@ -45,3 +45,11 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `buy-vs-build.md` covers evaluating vendors in general; what to delegate for identity and what stays yours is [Phase 3 — Identity providers](../03-security/authentication/identity-providers.md).
 
 > `buy-vs-build.md` covers deciding whether to adopt a dependency; the integrity and vulnerabilities of dependencies are [Phase 3 — Supply chain](../03-security/data-protection-and-operations/supply-chain-security.md).
+
+> `python-memory.md` covers memory, garbage collection and leak hunting; CPU and wall-clock time is [Phase 4 — Profiling](../04-caching-and-performance/profiling.md).
+
+> `node-memory.md` covers the heap, garbage collection and leaks; CPU and wall-clock time is [Phase 4 — Profiling](../04-caching-and-performance/profiling.md).
+
+> `database-internals.md` covers how the buffer pool works; the buffer pool as one layer of the cache hierarchy is [Phase 4 — Cache hierarchy](../04-caching-and-performance/cache-hierarchy.md).
+
+> `stream-processing.md` covers views maintained incrementally from event streams; views and rollups refreshed in the database or on a schedule are [Phase 4 — Precomputation](../04-caching-and-performance/precomputation.md).

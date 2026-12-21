@@ -58,3 +58,7 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `receiving-webhooks.md` covers verifying a webhook end to end; constant-time comparison is [Phase 3 — Timing attacks and constant-time comparison](../03-security/application-vulnerabilities/timing-attacks.md).
 
 > `file-uploads-and-downloads.md` covers the upload and download API; attacks through file names, archives and content are [Phase 3 — Path traversal, ZIP slip, unrestricted file upload](../03-security/application-vulnerabilities/path-traversal-and-uploads.md).
+
+> `graphql-in-production.md` covers GraphQL's caching difficulties in full; HTTP caching semantics for `GET` resources, and why a `POST` query falls outside them, is [Phase 4 — HTTP caching](../04-caching-and-performance/http-caching.md).
+
+> `graphql-in-production.md` covers persisted queries as a GraphQL feature; what a CDN can cache of a GraphQL API (persisted queries over `GET`) is [Phase 4 — CDN caching](../04-caching-and-performance/cdn-caching.md).

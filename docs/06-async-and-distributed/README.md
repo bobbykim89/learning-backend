@@ -62,3 +62,11 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `transactional-outbox.md` covers the dual-write problem and the outbox pattern; `policy-engines.md` covers
 > keeping a relationship store in step with the application database for authorization. See [Phase 3 —
 > Policy engines](../03-security/authorization/policy-engines.md).
+
+> `broker-landscape.md` covers choosing a broker; Redis Streams as a data structure and its commands are [Phase 4 — Redis beyond caching](../04-caching-and-performance/redis-beyond-caching.md).
+
+> `distributed-locks.md` covers locks whose loss breaks correctness, and fencing tokens; a lock that lets one request recompute a value, where losing it costs a duplicate recompute, is [Phase 4 — Cache stampede](../04-caching-and-performance/cache-stampede.md).
+
+> `consistency-models.md` covers the consistency models themselves; staleness budgets for a cache in front of a store are [Phase 4 — Cache consistency](../04-caching-and-performance/cache-consistency.md).
+
+> `cqrs.md` covers separate read and write models as architecture; precomputed read models as a performance technique are [Phase 4 — Precomputation](../04-caching-and-performance/precomputation.md).

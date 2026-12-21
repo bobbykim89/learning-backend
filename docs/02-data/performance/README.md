@@ -31,6 +31,8 @@ Files are created when the topic is studied — see [CLAUDE.md](../../../CLAUDE.
 > approximate search and recall, and pgvector against the alternatives. See [Vector search and embeddings
 > storage (pgvector and alternatives)](../beyond-relational/vector-search.md).
 
+> `connection-pooling.md` covers pool sizing and exhaustion; connection reuse as one item on a performance checklist is [Phase 4 — Common wins](../../04-caching-and-performance/common-performance-wins.md).
+
 ## Section build
 
 **Build:** Load a table of at least 1,000,000 rows with a realistic skew: a few values that most rows share and a long tail of rare ones. Keep the code outside this repository. Drive a mixed workload of a dozen or more query shapes against it, and identify the three worst from the database's own record of what ran, not from your application code. Make each of the three fast. Put the application behind a connection pool of your own choosing and settings, and put it under concurrent load.

@@ -39,3 +39,13 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `logging-in-production.md` covers the log pipeline, levels, sampling and cost; what must never be logged, and redaction, is [Phase 3 — PII handling, data classification, tokenization, log redaction](../03-security/data-protection-and-operations/pii-and-data-classification.md).
 
 > `logging-in-production.md` covers operational logs; the security audit log is [Phase 3 — Audit logging](../03-security/data-protection-and-operations/audit-logging.md).
+
+> `metrics.md` covers recording histograms and their cardinality; what percentiles mean and why averages lie is [Phase 4 — Latency statistics](../04-caching-and-performance/latency-statistics.md).
+
+> `slos-and-error-budgets.md` covers choosing targets and spending the budget; the statistics a latency SLI rests on are [Phase 4 — Latency statistics](../04-caching-and-performance/latency-statistics.md).
+
+> `backpressure.md` covers propagating backpressure instead of buffering; why queues grow without bound past saturation is [Phase 4 — Queueing theory](../04-caching-and-performance/queueing-theory.md).
+
+> `resilience-patterns.md` covers load shedding and admission control, which cap latency; why latency climbs with utilization is [Phase 4 — Queueing theory](../04-caching-and-performance/queueing-theory.md).
+
+> `capacity-planning.md` covers forecasting demand and provisioning headroom; the utilization-latency curve is [Phase 4 — Queueing theory](../04-caching-and-performance/queueing-theory.md).
