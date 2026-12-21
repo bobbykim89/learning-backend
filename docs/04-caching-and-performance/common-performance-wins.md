@@ -18,7 +18,7 @@ formats](../00-mental-models/serialization-formats.md), paging [Phase 5 — Pagi
 | Win | What it removes | How a load test shows it | How a profile shows it |
 |---|---|---|---|
 | Connection reuse | A handshake per call: TCP, TLS, PostgreSQL's process start and authentication | Latency floor raised by one connect; new connections per request near 1 at the server; sockets in `TIME_WAIT` | Time in connect and client construction (for `httpx`, TLS context set-up) |
-| Batching (N+1 elimination) | N − 1 round trips per request | Latency rising by one round trip per item while CPU per item stays flat | Many short driver calls per request: a deterministic profiler's call counts |
+| Batching (N+1 elimination) | N − 1 round trips per request | Each extra query adding about one round trip of latency, several times the CPU it adds | Many short driver calls per request: a deterministic profiler's call counts |
 | Payload size | Bytes, and the work to produce them, that the client throws away | Bytes received per request well above what the client displays | Rendering and encoding time proportional to items or fields sent |
 | Compression | Transfer time on a slow link | Bytes per second near the link's capacity | Compression frames (`zlib`, Brotli) on every response |
 
