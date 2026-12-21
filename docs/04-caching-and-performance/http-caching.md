@@ -205,7 +205,7 @@ A `503` sent as `public, max-age=30` was not stored at all: Varnish gave it a TT
 
 ### Find the bug
 
-A tidier Node route: the body is built in one place, before the headers.
+Another version of the Node route, with the same validator as the example above.
 
 ```typescript
   const body = JSON.stringify({
@@ -238,9 +238,9 @@ the work of a `200` and then throws it away. On the wire nothing looks wrong: sa
 bytes. Measured as above (Node, 1,500 req/s, every request a `304`), this route used 0.286 ms
 [0.283–0.306] of CPU per request, the same as a full `200` (0.289 [0.287–0.295]) and more than twice the
 correct route's 0.128 [0.126–0.128]; mean latency 0.96 [0.95–1.10] ms against 0.68 [0.67–0.69]. Fix:
-decide the `304` first and build the body after it, as the route in the example above does. The
-validator must come from something cheaper than the body, or a `304` saves only bytes; that is also why
-Express's default `ETag`, a hash of the finished body, saves no rendering.
+decide the `304` first and build the body after it, as the example above does. (Express's default
+`ETag`, a hash of the finished body, saves no rendering for the same reason.) The validator's input
+gaps (author renames, one-second resolution) are a separate matter, covered in Failure modes.
 
 </details>
 
@@ -307,8 +307,8 @@ design](cache-key-design.md).
   on that. Operationally, a validator costs a column read per request, and `Vary` costs memory and
   hit ratio in every shared cache on the path.
 - **Two frameworks, two rules.** Express's `res.send()` answers `304` by itself when the request's
-  validators match the headers set; FastAPI never does. The two disagreed on 3,870 malformed
-  `If-Modified-Since` requests until the route decided itself.
+  validators match the headers set; FastAPI never does. They disagreed on 3,870 malformed
+  `If-Modified-Since` requests until `end()` replaced `res.json()`, the only change between two runs.
 
 ## Open questions / to verify
 

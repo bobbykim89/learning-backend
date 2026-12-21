@@ -28,11 +28,11 @@ response's `stale-while-revalidate` if present, else 10 s (`default_grace`), for
 `stale-if-error` and `must-revalidate` are ignored. A request for an object in grace gets the stale
 copy (here marked `STALE`) and starts a background fetch that sends the stored validators.
 
-**The cache key** is what a shared cache looks a request up by. Varnish's built-in VCL hashes the URL
-and the `Host` header, and `Vary` adds the named request headers. So `/articles/7?utm_source=mail` and
-`/articles/7` are two objects, as are `?a=1&b=2` and `?b=2&a=1`, though the origin returns the same
+Varnish's built-in VCL looks a request up by its URL and `Host` header, and `Vary` adds the named
+request headers; together they are its [cache key](cache-key-design.md). So `/articles/7?utm_source=mail`
+and `/articles/7` are two objects, as are `?a=1&b=2` and `?b=2&a=1`, though the origin returns the same
 body for all of them. Normalising the URL before lookup (dropping parameters the origin ignores,
-sorting the rest) merges them. Key design in general is [cache key design](cache-key-design.md).
+sorting the rest) merges them.
 
 **Purge** is removing stored responses from a shared cache before they expire. It comes at three
 granularities:
@@ -63,9 +63,11 @@ GraphQL in production](../05-api-design/graphql-in-production.md).
 ## Why it exists (what came before)
 
 Before CDNs, the shared caches a site controlled were its own reverse proxies, next to the origin and
-far from most users. CDNs put caches the site controls near users, and with control came purging. HTTP/1.1 already allowed a stale response "in carefully considered
-circumstances"; RFC 5861 (2010) let the origin name the circumstances and the window. Purging by tag
-exists because one change to the data invalidates many URLs, and only the origin knows which.
+far from most users. CDNs put caches the site controls near users, and with control came purging.
+RFC 2616 already let a cache return a stale response in carefully considered circumstances (as RFC
+5861, section 1, quotes it); RFC 5861 (2010) let the origin name the circumstances and the window.
+Purging by tag exists because one change to the data invalidates many URLs, and only the origin knows
+which.
 
 ## Smallest example
 
@@ -150,19 +152,8 @@ is the 1 s samples nearest the measured window's edges; over whole runs Varnish'
 equalled the client's exactly. A probe confirmed the rewrite: `?b=2&a=1` and `?a=1&utm_campaign=z&b=2`
 shared one object with `?a=1&b=2`.
 
-**Purging.** One VCL, allowed only from private addresses, purges by URL (`PURGE`), by ban (`BAN` with
-an `X-Ban-Path` header, matched against the stored URL with or without a query string) or by tag
-(`XKEY-PURGE` with `X-Key`). The tag is set when the object is stored:
-
-```text
-sub vcl_backend_response {
-    set beresp.http.x-url = bereq.url;
-    set beresp.http.xkey = "article-" + regsub(bereq.url, "^/articles/([0-9]+).*$", "\1");
-}
-```
-
-A ban for `/articles/26568` turned three stored variants of it into misses and left `/articles/265680`
-a hit.
+**Purging.** One VCL, allowed only from private addresses, accepts three purge requests: `PURGE` for
+a URL, `BAN` with an `X-Ban-Path` header, and `XKEY-PURGE` with an `X-Key` tag.
 
 ### Find the bug
 
@@ -200,8 +191,16 @@ reader arrived with is another object. Against Varnish with 11 stored variants o
 (bare and `?utm_source=v1` to `v10`), `save_body` left 10 of the 11 serving the old `ETag` until their
 `max-age` ran out; only the bare URL was refetched. Normalising the key merges the variants the
 origin ignores, but not ones it reads. Fix: purge by tag, so every stored variant of the article goes,
-whatever its URL. With the tag purge below substituted, 0 of 11 served the old version, in Python and
-in TypeScript:
+whatever its URL. The tag is set when the object is stored, from the ID alone:
+
+```text
+sub vcl_backend_response {
+    set beresp.http.x-url = bereq.url;
+    set beresp.http.xkey = "article-" + regsub(bereq.url, "^/articles/([0-9]+).*$", "\1");
+}
+```
+
+With the tag purge below substituted, 0 of 11 served the old version, in Python and in TypeScript:
 
 ```python
 def purge_article(article_id: int) -> None:
@@ -226,8 +225,10 @@ export async function purgeArticle(articleId: number): Promise<void> {
 }
 ```
 
-Both raised on an error status, and after 2.0 s against a server that never answered. A ban on the path does the same in Varnish; on a CDN the
-tag is the vendor's surrogate-key header, sent by the origin.
+Both raised on an error status, and after 2.0 s against a server that never answered. A ban on the
+path does the same in Varnish: matched against the stored URL with or without a query string, a ban
+for `/articles/26568` turned three stored variants into misses and left `/articles/265680` a hit. On a
+CDN the tag is the vendor's surrogate-key header, sent by the origin.
 
 </details>
 
