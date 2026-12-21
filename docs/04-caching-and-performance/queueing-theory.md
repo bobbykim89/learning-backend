@@ -213,9 +213,12 @@ one pattern and never under the other. Size a limit on the in-flight distributio
 arrivals; the database pool and its connection budget are [Phase 2 — Connection
 pooling](../02-data/performance/connection-pooling.md).
 
-**Past saturation.** At 484 req/s the service completed 482.6 [482.3–484.1] per second with its CPU
-fully busy, and in two runs of three the queue grew through the window (in flight 24 → 53 and 14 → 62;
-p99 per 10 s third 60 → 122 → 140 ms in run 1). At 528 req/s completions fell to 465.0 [464.9–465.4]
+**Past saturation.** At 484 req/s, 110% of the 440 req/s reference value, all three runs passed the
+clean-run test that defines it (no dropped iteration, no error, completions 482.3–484.1 per second,
+within 1% of offered), where Task 2 had seen 460 req/s fail. Yet the CPU was fully busy, and in two runs
+of three the queue grew through the window (in flight 24 → 53 and 14 → 62, about 1–1.7 a second; p99
+per 10 s third 60 → 122 → 140 ms in run 1). A clean 30 s run does not show a queue that grows slowly,
+so 440 req/s is a reference point, not a ceiling or a safe rate. At 528 req/s completions fell to 465.0 [464.9–465.4]
 per second, and the queue grew until k6's cap of 1,000 virtual users was in flight and k6 dropped
 1,195–1,225 iterations. The median latency rose from 0.59–0.68 s in the window's first 5 s to 2.11–2.15
 s in its last; only the cap set a ceiling, which Little's law puts at 1,000 / 465 per second = 2.15 s.
@@ -317,8 +320,9 @@ Use the models to decide what to measure, and the measured curve to decide.
   by 1,000); an unstable window (5% off at 120% here); the offered rate used as λ past saturation.
 - **M/M/1 for everything.** It overstates the wait of a multi-server pool or smooth arrivals and
   understates it for bursty arrivals or a heavy tail of slow requests.
-- **Saturation below 100% CPU.** Clean runs here stopped at 440 req/s (ρ 0.92), while the service
-  could complete about 482 per second; the knee arrives before the limit.
+- **A clean run taken for a stable one.** At 484 req/s every run passed the clean-run test (no drops,
+  no errors, completions within 1%) while the queue grew in two of three; watch in-flight requests or
+  the p99 per third of the window, not only drops, errors and completions.
 - **Cost:** a sweep is three runs per rate across ten or more rates, under arrivals as irregular as the
   real ones.
 

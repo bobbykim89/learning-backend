@@ -7,17 +7,19 @@ updated: 2026-12-20
 
 ## What it is
 
-This topic owns what a latency number means. Generating load, and the errors that creep in while
-measuring it, are [Load testing](load-testing.md); recording histograms inside a running service is
-[Phase 7 — Metrics](../07-reliability-and-operations/metrics.md); choosing targets and spending the
-budget is [Phase 7 — SLIs, SLOs, error budgets](../07-reliability-and-operations/slos-and-error-budgets.md).
+This topic owns what a latency number means. Generating load and its measuring errors are [Load
+testing](load-testing.md); recording histograms is [Phase 7 — Metrics](../07-reliability-and-operations/metrics.md);
+choosing targets is [Phase 7 — SLIs, SLOs, error budgets](../07-reliability-and-operations/slos-and-error-budgets.md).
 Three terms, used with these meanings throughout Phase 4:
 
 - **Latency:** the time from a request's intended start to the last byte of its response, as the client
-  sees it. "Intended" matters: a request that was due but not sent, because the client was stuck, is
-  late from when it was due ([coordinated omission](load-testing.md)). Below, it is measured as k6's
-  `http_req_duration` in open-model runs with no dropped iteration; k6's `iteration_duration`, which
-  also counts the script and any connection set-up, was 0.06–0.21 ms higher at p99 in every such run.
+  sees it. A request that was due but not sent, because the client was stuck, is late from when it was
+  due ([coordinated omission](load-testing.md)). Below, it is k6's `http_req_duration` in open-model runs
+  with no dropped iteration. In the evenly spaced runs `iteration_duration`, which also counts the script
+  and connection set-up, was 0.06–0.21 ms higher at p99: without a stall the two agree. [Load
+  testing](load-testing.md) reads `iteration_duration` because in a stall the request timer missed up to
+  2.1 s. The Poisson-like runs cannot use it: nine in ten of their iterations send nothing, which put
+  its p99 3.1–23.1 ms below `http_req_duration`'s.
 - **Percentile:** the p-th percentile of n samples is the smallest sample with at least p% of the
   samples at or below it (the nearest-rank definition). p50 is the median; at most 1 request in 100 is
   slower than p99.
@@ -27,8 +29,7 @@ Three terms, used with these meanings throughout Phase 4:
 
 Monitoring long reported means: a sum and a count per interval are cheap to keep and add up across
 servers. Percentiles need every sample or a histogram. HdrHistogram (Gil Tene) made the histogram cheap
-with bounded error: "Value precision is expressed as the number of significant digits in the value
-recording", and "A Histogram's memory footprint is constant". Dean and Barroso (CACM 2013) made the
+with bounded error: "A Histogram's memory footprint is constant". Dean and Barroso (CACM 2013) made the
 tail the subject: for a server whose p99 is one second, "If a user request must collect responses from
 100 such servers in parallel, then 63% of user requests will take more than one second."
 
@@ -77,14 +78,22 @@ import math
 from collections import Counter
 
 
+def rank(p: float, n: int) -> int:
+    """The nearest rank, ceil(p% of n), computed in integers: p/100 * n in floats can land above it."""
+    if n == 0:
+        raise ValueError("no samples")
+    return max(1, -(-round(p * 1000) * n // 100_000))
+
+
 def nearest_rank(sorted_ms: list[float], p: float) -> float:
     """The smallest sample with at least p% of the samples at or below it."""
-    k = max(1, math.ceil(p / 100 * len(sorted_ms)))
-    return sorted_ms[k - 1]
+    return sorted_ms[rank(p, len(sorted_ms)) - 1]
 
 
 def interpolated(sorted_ms: list[float], p: float) -> float:
     """Linear interpolation between the two closest ranks."""
+    if not sorted_ms:
+        raise ValueError("no samples")
     h = (len(sorted_ms) - 1) * p / 100
     lo = math.floor(h)
     hi = min(lo + 1, len(sorted_ms) - 1)
@@ -95,6 +104,8 @@ GROWTH = 1.01  # each bucket is 1% wider than the one below: values come back wi
 
 
 def record(hist: Counter[int], ms: float) -> None:
+    if not ms > 0:
+        raise ValueError("latency must be positive")
     hist[math.ceil(math.log(ms) / math.log(GROWTH))] += 1
 
 
@@ -106,22 +117,28 @@ def merge(*hists: Counter[int]) -> Counter[int]:
 
 
 def hist_percentile(hist: Counter[int], p: float) -> float:
-    rank = max(1, math.ceil(p / 100 * hist.total()))
+    target = rank(p, hist.total())
     seen = 0
     for bucket in sorted(hist):
         seen += hist[bucket]
-        if seen >= rank:
+        if seen >= target:
             return GROWTH**bucket  # the bucket's upper edge, in ms
-    raise ValueError("empty histogram")
+    raise ValueError("no samples")
 ```
 
 ```typescript
+/** The nearest rank, ceil(p% of n), computed in integers: p/100 * n in floats can land above it. */
+export function rank(p: number, n: number): number {
+  if (n === 0) throw new Error("no samples");
+  return Math.max(1, Math.ceil((Math.round(p * 1000) * n) / 100000));
+}
+
 export function nearestRank(sortedMs: Float64Array, p: number): number {
-  const k = Math.max(1, Math.ceil((p / 100) * sortedMs.length));
-  return sortedMs[k - 1];
+  return sortedMs[rank(p, sortedMs.length) - 1];
 }
 
 export function interpolated(sortedMs: Float64Array, p: number): number {
+  if (sortedMs.length === 0) throw new Error("no samples");
   const h = ((sortedMs.length - 1) * p) / 100;
   const lo = Math.floor(h);
   const hi = Math.min(lo + 1, sortedMs.length - 1);
@@ -131,6 +148,7 @@ export function interpolated(sortedMs: Float64Array, p: number): number {
 const GROWTH = 1.01; // each bucket is 1% wider than the one below: values come back within 1%
 
 export function record(hist: Map<number, number>, ms: number): void {
+  if (!(ms > 0)) throw new Error("latency must be positive");
   const bucket = Math.ceil(Math.log(ms) / Math.log(GROWTH));
   hist.set(bucket, (hist.get(bucket) ?? 0) + 1);
 }
@@ -142,21 +160,19 @@ export function merge(...hists: Map<number, number>[]): Map<number, number> {
 }
 
 export function histPercentile(hist: Map<number, number>, p: number): number {
-  const count = [...hist.values()].reduce((a, b) => a + b, 0);
-  const rank = Math.max(1, Math.ceil((p / 100) * count));
+  const target = rank(p, [...hist.values()].reduce((a, b) => a + b, 0));
   let seen = 0;
   for (const bucket of Float64Array.from(hist.keys()).sort()) {
     seen += hist.get(bucket) ?? 0;
-    if (seen >= rank) return GROWTH ** bucket; // the bucket's upper edge, in ms
+    if (seen >= target) return GROWTH ** bucket; // the bucket's upper edge, in ms
   }
-  throw new Error("empty histogram");
+  throw new Error("no samples");
 }
 ```
 
-On that run both runtimes returned the same values. Over all 11,881 requests, p99 was 9.358 ms by
-nearest rank and 9.340 ms interpolated; over the window's first 200 requests, 11.372 and 11.374 ms. The
-two methods can disagree by at most the gap between two neighbouring samples. Python's
-`statistics.quantiles(data, n=100, method="inclusive")` returned the interpolated values.
+On that run both runtimes gave p99 9.358 ms by nearest rank and 9.340 ms interpolated, and 11.372 and
+11.374 ms over the window's first 200 requests: the methods differ by at most the gap between neighbouring
+samples. Python's `statistics.quantiles(data, n=100, method="inclusive")` gave the interpolated values.
 
 **How many samples.** The nearest-rank p99 of 200 samples is the third-largest of them, and the chance
 that none of the 200 is slower than the true p99 is 0.99^200 = 13.4%. Drawing samples of n from that
@@ -167,17 +183,18 @@ statistic   n        5th percentile of the estimates   median   95th percentile 
 p99         200      7.37                              8.69     12.59             9.36
 p99         1,000    8.16                              9.19     11.05
 p99         10,000   9.05                              9.34     9.85
-p99.9       1,000    13.89                             18.94    20.70             18.89
-p99.9       10,000   16.01                             18.89    19.05
+p99.9       1,000    11.84                             15.90    19.60             18.89
+p99.9       10,000   15.90                             18.89    19.02
 ```
 
 A p99 from 200 samples landed anywhere from 7.4 to 12.6 ms in 90% of draws, its median 7% low; a p99.9
-from 1,000 samples is the second-largest sample. Real windows are as noisy: each second at 396 req/s
-holds about 396 requests, and the per-second p99 ranged from 6.7–6.9 to 20.0–20.9 ms in each run.
+from 1,000 samples, the second-largest sample, had its median 16% low. The rank is computed in integers
+because in floating point 99.9 / 100 × 1,000 is 999.0000000000001, whose ceiling picks the largest
+sample instead. Real windows are as noisy: each second at 396 req/s holds about 396 requests, and the
+per-second p99 ranged from 6.7–6.9 to 20.0–20.9 ms in each run.
 
-**Percentiles do not average; histograms add.** Two cases from the same session. First, two "instances"
-behind an uneven balancer: the runs at 44 and at 440 req/s, pooled. Second, the 30 one-second windows
-of a 396 req/s run, pooled into the whole window. Run 1 shown, range over the three runs after it:
+**Percentiles do not average; histograms add.** Two "instances" behind an uneven balancer (the 44 and
+440 req/s runs, pooled), and the 30 one-second windows of a 396 req/s run; run 1, then the 3-run range:
 
 ```text
 case                       p99 of each, ms   mean of those p99s   p99 of all requests   merged histograms
@@ -221,18 +238,16 @@ calls per request   slower than one call's p99 (formula)   p50 ms   p99 ms   p99
 
 A 100-way fan-out's median was above one call's p99: the slowest of N calls has its median at one
 call's percentile 100 × 0.5^(1/N), p99.3 for N = 100 (10.73 ms in the run's data). Dean and Barroso
-measured the shape at Google: p99 10 ms for one random leaf, 140 ms for all leaves to finish. Resampling cannot
-exceed the run's maximum, 20.70 ms, so the 100-way p99 here is an underestimate. The hedge sent a copy
-after one call's p95 (6.92 ms) and took the first answer: 5.0% more calls, and the 100-way p99 fell from
-20.21 to 14.11 ms. Dean and Barroso: hedging after the p95 "limits the additional load to approximately
-5%"; in a BigTable benchmark it cut p99.9 "from 1,800ms to 74ms while sending just 2% more requests".
-Deadlines and cancelling the losing copy are [Phase 7 — Timeouts and
-deadlines](../07-reliability-and-operations/timeouts-and-deadlines.md).
+measured the shape at Google: p99 10 ms for one random leaf, 140 ms for all leaves to finish.
+Resampling cannot exceed the run's maximum, 20.70 ms, so the 100-way p99 here is an underestimate. The
+hedge sent a copy after one call's p95 (6.92 ms) and took the first answer: 5.0% more calls, and the
+100-way p99 fell from 20.21 to 14.11 ms. Dean and Barroso: hedging after the p95 "limits the additional
+load to approximately 5%"; a BigTable hedge cut p99.9 "from 1,800ms to 74ms while sending just 2% more
+requests". Deadlines and cancelling the loser are [Phase 7 — Timeouts and deadlines](../07-reliability-and-operations/timeouts-and-deadlines.md).
 
 **Reporting a claim.** A latency number is checkable when it names the percentile, the window, the
 sample count and the spread: "p99 9.36 ms [9.30–9.58], three runs of 30 s, 11,880 requests each, Python
-reference service at 396 req/s (90% of saturation) on a Ryzen 7 5800X." Without all four, two numbers
-cannot be compared.
+reference service at 396 req/s (90% of saturation) on a Ryzen 7 5800X." Without all four, no comparison.
 
 ### Find the bug
 
@@ -244,7 +259,7 @@ import { createInterface } from "node:readline";
 import { createGunzip } from "node:zlib";
 
 const nearestRank = (sorted: number[], p: number): number =>
-  sorted[Math.max(1, Math.ceil((p / 100) * sorted.length)) - 1];
+  sorted[Math.max(1, Math.ceil((Math.round(p * 1000) * sorted.length) / 100000)) - 1];
 
 const lines = createInterface({ input: createReadStream(process.argv[2]).pipe(createGunzip()) });
 let header: string[] = [];
@@ -289,15 +304,13 @@ say what individual requests experience, and timeouts and users live in the tail
 slow the slowest 1% were. Recommendation: report p50 and p99, p99.9 where the count supports it, each
 with count and window; do capacity arithmetic with the mean.
 
-**Exact samples or histograms.** Exact samples are lossless and any statistic can be computed later,
-but storage grows with traffic. A histogram has fixed memory, merges, and has a known error (1% here).
-Against: range and precision are chosen in advance, two histograms merge only if their buckets match,
-and a percentile read from coarse buckets is a bucket edge, not a measurement.
+**Exact samples or histograms.** Exact samples are lossless, but storage grows with traffic. A histogram
+has fixed memory, merges, and a known error (1% here); but its range and precision are fixed in advance,
+it merges only with matching buckets, and from coarse buckets a percentile is a bucket edge.
 
 **Hedging.** For: cheap tail cuts when slowness comes from interference, about 5% more calls. Against:
-it adds load, and near saturation [queueing theory](queueing-theory.md) shows waits climbing fastest;
-it duplicates work unless the loser is cancelled; it is unsafe for calls that are not idempotent; and
-when the request is slow by itself, the copy is slow too.
+it adds load where [queueing theory](queueing-theory.md) shows waits climbing fastest; it duplicates
+work unless the loser is cancelled; it is unsafe for non-idempotent calls; a slow request's copy is slow.
 
 ### What would change the answer
 
@@ -325,8 +338,6 @@ when the request is slow by itself, the copy is slow too.
   noise alone (6.7–20.9 ms above).
 - **Coarse buckets.** With bucket edges at 5 and 10 ms, every p99 between them reads as 10 ms, and a
   regression from 6 to 9 ms is invisible. Recording is [Phase 7 — Metrics](../07-reliability-and-operations/metrics.md).
-- **The wrong start time.** A latency timed from when a request was sent, not when it was due, misses
-  the queue in front of it: [coordinated omission](load-testing.md).
 - **Cost:** raw samples cost storage per request; histograms cost fixed memory per series, multiplied
   by label cardinality (Phase 7 — Metrics).
 
@@ -335,12 +346,11 @@ when the request is slow by itself, the copy is slow too.
 Checked here (CPython 3.14.8, mypy 2.5.0 strict, Node 24.24.0, TypeScript 7.1.2 strict): every snippet;
 `statistics.quantiles` with `method="inclusive"`; the comparator-less `sort()`. Not checked:
 
-- Which percentile method k6's own end-of-test summary uses (its summary was disabled in these runs),
-  and those of numpy, Prometheus's `histogram_quantile` and common APM tools.
-- The HdrHistogram libraries for Python and Node, their APIs and versions; only the Java documentation
-  was read.
-- Fan-out measured against real independent servers. The simulation resamples one service's
-  latencies as if each call were independent; calls that share a database or a pause are correlated.
+- The percentile methods of k6's end-of-test summary (disabled here), numpy, Prometheus's
+  `histogram_quantile` and APM tools; the HdrHistogram libraries for Python and Node (only the Java
+  documentation was read).
+- Fan-out against real independent servers: the simulation treats each call as independent, while calls
+  that share a database or a pause are correlated.
 - Whether hedging helps the reference service: a copy of a request renders the same article, so part of
   its latency (render time, standard deviation 0.49 ms here) is inherent in the request.
 
