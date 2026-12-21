@@ -73,6 +73,14 @@ Start here when you are facing a decision rather than studying a topic. Each ent
 - **Delete, retain or anonymize a user's data on request?** — [Compliance orientation](03-security/data-protection-and-operations/compliance-basics.md), [PII and data classification](03-security/data-protection-and-operations/pii-and-data-classification.md), [Encryption and key management](03-security/data-protection-and-operations/encryption-and-key-management.md), [Soft deletes](02-data/modeling-patterns/soft-deletes.md)
 - **How strict a Content Security Policy, and where are security headers set?** — [Security headers](03-security/data-protection-and-operations/security-headers.md), [XSS from the backend's perspective](03-security/application-vulnerabilities/xss-backend-perspective.md)
 
+## Caching and performance
+
+- **Which latency number goes in the target, and how is it measured?** — [Latency statistics](04-caching-and-performance/latency-statistics.md), [Load testing](04-caching-and-performance/load-testing.md), [SLIs, SLOs, error budgets](07-reliability-and-operations/slos-and-error-budgets.md)
+- **How busy can this service run before latency climbs?** — [Queueing theory](04-caching-and-performance/queueing-theory.md), [Load testing](04-caching-and-performance/load-testing.md), [Capacity planning](07-reliability-and-operations/capacity-planning.md)
+- **Where is the time going, and which tool finds it?** — [Profiling](04-caching-and-performance/profiling.md), [Finding slow queries](02-data/performance/finding-slow-queries.md), [Blocking the event loop](00-mental-models/blocking-the-event-loop.md)
+- **Open or closed workload model for this load test?** — [Load testing](04-caching-and-performance/load-testing.md), [Queueing theory](04-caching-and-performance/queueing-theory.md)
+- **Is a cache worth it here at all?** — [Cache theory](04-caching-and-performance/cache-theory.md), [Knowing when not to cache](04-caching-and-performance/when-not-to-cache.md), [Common performance wins](04-caching-and-performance/common-performance-wins.md)
+
 ## Concurrency and runtimes
 
 - **Async or threaded for this service?** — [Process vs thread vs coroutine](00-mental-models/process-thread-coroutine.md), [Python's execution model](00-mental-models/python-execution-model.md), [WSGI vs ASGI](00-mental-models/wsgi-asgi-and-clustering.md)

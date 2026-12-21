@@ -196,9 +196,9 @@ reasoning and the evidence — the decisions, the failures, and the numbers.
 phases are the way through it as a course.
 
 - Entries are grouped under `##` theme headings (Data stores and modeling,
-  Security and identity, Concurrency and runtimes, Network and protocols,
-  API shape, Observability, Code structure and design), not by phase, because
-  a decision routinely spans several phases.
+  Security and identity, Caching and performance, Concurrency and runtimes,
+  Network and protocols, API shape, Observability, Code structure and design),
+  not by phase, because a decision routinely spans several phases.
 - Each entry is a decision phrased the way it arrives, as a question, followed by
   links to the topics that inform it.
 - Each entry is a single list item on **one line**, with no wrapping, because
