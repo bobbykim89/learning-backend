@@ -57,8 +57,8 @@ CREATE TABLE article_page (
 
 A script filled it from the 100,000 articles (read, render, `COPY`) in 154.6 and 154.0 s, 136.8 and
 137.2 s of it rendering on one core; a third run (173.9 s) is discarded, as another workload raised the
-load average to 8.65 during it. The table takes 267.8 MB with TOAST and index, against 271.5 MB for
-`articles`: mean HTML 5,862 bytes, mean Markdown 5,278.
+load average to 8.65 during it. The table takes 255 MB with TOAST and index, against 259 MB for `articles`
+(`pg_total_relation_size`, as `pg_size_pretty` prints it): mean HTML 5,862 bytes, mean Markdown 5,278.
 
 **Written with its source.** Every edit changes the article and its row in one transaction:
 
@@ -161,7 +161,7 @@ refresh of the same kind timed out in both cases. With a reader querying the vie
 during a concurrent one of 88–89 ms it completed 252–266 reads, the slowest 0.5–0.6 ms (median 0.32 ms).
 
 As a table a trigger keeps, on every insert, delete or change of an article's author or `updated_at`,
-with an index on `articles (author_id, updated_at DESC)` (3.2 MB) for its two subqueries:
+with an index on `articles (author_id, updated_at DESC)` (3104 kB) for its two subqueries:
 
 ```sql
 CREATE FUNCTION author_rollup_sync() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -230,8 +230,9 @@ from round to round, cause not established, so client times are compared only wi
 Suppose the read model is filled by a job instead of in each write's transaction. Writers run `UPDATE
 articles SET body_md = …, updated_at = now() WHERE id = …` inside transactions that also do other work, for
 up to 300 ms, before they commit. Isolation is READ COMMITTED. The job runs once a second on its own
-connection, one run at a time. Author renames update `article_page` themselves, as above; `md` is the
-renderer, and `UPSERT_ROW` inserts or replaces one `article_page` row from the seven values.
+connection, in autocommit mode, one run at a time; like `save_body`, it renders before it opens a
+transaction. Author renames update `article_page` themselves, as above; `md` is the renderer, and
+`UPSERT_ROW` inserts or replaces one `article_page` row from the seven values.
 
 ```python
 CHANGED = """SELECT a.id, a.author_id, a.slug, a.title, au.display_name, a.body_md, a.updated_at
@@ -241,30 +242,32 @@ WHERE a.updated_at > (SELECT coalesce(max(updated_at), '-infinity') FROM article
 
 async def refresh_pages(conn: AsyncConnection) -> int:
     """Re-render every article changed since the newest page in the read model."""
+    rows = await (await conn.execute(CHANGED)).fetchall()
+    pages = [(i, a, s, t, au, md.render(body), u) for i, a, s, t, au, body, u in rows]
     async with conn.transaction():
-        rows = await (await conn.execute(CHANGED)).fetchall()
-        for id_, author_id, slug, title, author, body_md, updated_at in rows:
-            await conn.execute(UPSERT_ROW, (id_, author_id, slug, title, author, md.render(body_md), updated_at))
-    return len(rows)
+        for page in pages:
+            await conn.execute(UPSERT_ROW, page)
+    return len(pages)
 ```
 
 <details><summary>Answer</summary>
 
-`now()` is not the commit time. PostgreSQL's current-time functions "return the start time of the
-current transaction, their values do not change during the transaction" (Date/Time Functions, 9.9.5). A
-writer that begins before another and commits after it stores the older `updated_at`. If the job runs
-between the two commits, it copies the newer row, its watermark moves past the older one, and when the
-older one commits it is below the watermark and is never selected again. READ COMMITTED keeps it hidden
-until then. Four writers ran for 30 s, the job every second, and three more job runs followed after the
-writers stopped. 32, 34 and 23 of about 765 edited articles (3.0–4.5%) were left with an old page, and
-would stay so, consistent with this. `clock_timestamp()` would narrow the gap without closing it, since the
-commit still follows the stamp (not run).
+`now()` is not the commit time. PostgreSQL's current-time functions "return the start time of the current
+transaction, their values do not change during the transaction" (Date/Time Functions, 9.9.5). A writer
+that begins before another and commits after it stores the older `updated_at`. If the job runs between the
+two commits, it copies the newer row, its watermark moves past the older one, and when the older one
+commits it is below the watermark and is never selected again. READ COMMITTED keeps it hidden until then.
+Four writers ran for 30 s, the job every second, and three more job runs followed after the writers
+stopped. 39, 25 and 30 of the 769, 777 and 775 edited articles (3.2–5.1%) were left with an old page, and
+would stay so, consistent with this. `clock_timestamp()` would narrow the gap without closing it, since
+the commit still follows the stamp (not run).
 
 The fix records which rows changed instead of when. A trigger queues the ID in the writer's transaction,
-so it becomes visible when the write does, and the job re-renders whatever is queued:
+so it becomes visible when the write does. The job renders what is queued, then in one transaction writes
+the pages and deletes, by `seq`, only the entries it read; one queued meanwhile waits for the next run:
 
 ```sql
-CREATE TABLE page_dirty (id bigint NOT NULL);
+CREATE TABLE page_dirty (seq bigserial PRIMARY KEY, id bigint NOT NULL);
 CREATE FUNCTION mark_page_dirty() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   INSERT INTO page_dirty (id) VALUES (NEW.id);
@@ -277,17 +280,18 @@ CREATE TRIGGER articles_page_dirty AFTER INSERT OR UPDATE ON articles
 ```python
 async def refresh_dirty(conn: AsyncConnection) -> int:
     """Re-render every article a committed write has marked in page_dirty."""
+    marked = await (await conn.execute("SELECT seq, id FROM page_dirty")).fetchall()
+    rows = await (await conn.execute(DIRTY, (list({i for _, i in marked}),))).fetchall()  # CHANGED, by id
+    pages = [(i, a, s, t, au, md.render(body), u) for i, a, s, t, au, body, u in rows]
     async with conn.transaction():
-        marked = await (await conn.execute("DELETE FROM page_dirty RETURNING id")).fetchall()
-        ids = list({i for (i,) in marked})
-        rows = await (await conn.execute(DIRTY, (ids,))).fetchall()  # CHANGED, with WHERE a.id = ANY (%s)
-        for id_, author_id, slug, title, author, body_md, updated_at in rows:
-            await conn.execute(UPSERT_ROW, (id_, author_id, slug, title, author, md.render(body_md), updated_at))
-    return len(rows)
+        for page in pages:
+            await conn.execute(UPSERT_ROW, page)
+        await conn.execute("DELETE FROM page_dirty WHERE seq = ANY (%s)", ([s for s, _ in marked],))
+    return len(pages)
 ```
 
-Same runs with the fix: 0 stale pages of 766, 767 and 766. Updating the page in the write's
-transaction, as `save_body` does, also avoids it.
+Same runs with the fix: 0 stale pages of 770, 752 and 774, and the queue empty at the end. Updating the
+page in the write's transaction, as `save_body` does, also avoids it.
 
 </details>
 
@@ -295,7 +299,7 @@ transaction, as `save_body` does, also avoids it.
 
 **Precompute or cache.** For a read model: no misses, so every read costs about the same and the p99
 fell with the mean; one copy that every instance shares and no restart empties; and kept in the write's
-transaction it is never stale. Against: it holds every row, read or not (268 MB, where a cache of 1,000
+transaction it is never stale. Against: it holds every row, read or not (255 MB, where a cache of 1,000
 entries served half the requests); each copied field needs a writer for each of its sources (the rename
 above); every write pays for it; and a change to the renderer means rebuilding all of it (2.5 minutes of
 one core here). For a cache ([In-process caching](in-process-caching.md), [Redis](redis-fundamentals.md)):
@@ -336,7 +340,7 @@ recomputes everything each time; a job can recompute only what changed, if it ca
 - **A plain refresh blocks readers.** Every read of the view waits for the whole refresh. `CONCURRENTLY`
   does not, but needs a unique index, and two refreshes of one view still queue.
 - **Rebuilds and cost.** A renderer change, or a bug like the one above, means rebuilding every row (2.5
-  minutes here). Running cost: a second copy of the data (268 MB), CPU on every write, a job or trigger.
+  minutes here). Running cost: a second copy of the data (255 MB), CPU on every write, a job or trigger.
 
 ## Open questions / to verify
 

@@ -44,7 +44,7 @@ hit not extending the TTL:
 
 ```python
 local: TTLCache[int, bytes] = TTLCache(maxsize=1000, ttl=60, timer=time.monotonic)
-# TTLCache: LRU order, one TTL for every entry; an expired entry is a miss, removed at the next write
+# TTLCache: LRU order, one TTL from insertion; an expired entry is a miss, removed by a write or len()
 
 
 @app.get("/articles/{article_id}")
@@ -99,21 +99,25 @@ each runtime. They gave identical status, body and `X-Cache` in both: 887 `HIT`,
 headers.
 
 **Memory per entry.** The JSON of 10,000 articles (mean 6,070 bytes) was stored and measured as live
-memory after a garbage collection: `tracemalloc` in Python, `heapUsed` in Node. Three runs, identical to
-the byte. Then all 80,808 distinct IDs of the reference stream went through a bounded cache of 1,000 and
-through a plain `dict` / `Map`, what an unbounded cache holds after the stream's 1,000,000 requests:
+memory after a garbage collection: in Python the growth `tracemalloc` saw, in Node `heapUsed` with the
+cache minus `heapUsed` after clearing it. Three runs each, within 300 bytes of each other in total. Then
+all 80,808 distinct IDs of the reference stream went through a bounded cache of 1,000 and through a plain
+`dict` / `Map`, what an unbounded cache holds after the stream's 1,000,000 requests:
 
 ```text
                              Python               Node
-per entry (10,000 entries)   6,326 B (+256)       6,137 B (+67)       (+ over the JSON)
-bounded, 1,000 held          6.6 MB live          5.6 MB live
-unbounded, 80,808 held       500.7 MB live        500.7 MB live
-  process RSS after          585 MB               1,013 MB
+per entry (10,000 entries)   6,326 B (+256)       6,155 B (+85)       (+ over the JSON)
+bounded, 1,000 held          6.6 MB live          6.2 MB live
+unbounded, 80,808 held       500.7 MB live        500.3 MB live
+  process RSS after          585 MB               1,011 MB
 ```
 
-An entry cost its JSON plus 256 bytes in `TTLCache` (94 in a plain `dict`) and 67 in `LRUCache`. RSS
-exceeded the live data in both runtimes; in Node the bounded cache's churn alone raised it by 194 MB,
-consistent with V8 keeping the heap it grew (cause not established).
+An entry cost its JSON plus 256 bytes in `TTLCache` (94 in a plain `dict`), 85 in `LRUCache` (89 in a
+`Map`). Measured from the start instead, Node's bounded cache came out at 5.6 MB, below its own 6.2 MB of
+JSON, because the rest of the heap shrank by 0.63 MB meanwhile. Node's `external` memory also grew, by
+11–22 MB, but by 0.06 MB when finalizers ran and a second collection preceded the measurement, so it was
+not the cache. RSS exceeded the live data in both runtimes; in Node the bounded cache's churn alone raised
+it by 195 MB, consistent with V8 keeping the heap it grew (cause not established).
 
 **Against Redis and no cache.** k6 replayed the stream at 50% of each runtime's saturation reference value
 (Python 440 req/s, Node 3,000 req/s: clean-run thresholds from one session, not ceilings), split across
@@ -143,7 +147,8 @@ Redis hit. Redis CPU per request was 0.088 ms (Python) and 0.057 ms (Node). Ever
 through Docker Desktop's port forwarding, about 375 µs per call from Python ([Redis beyond
 caching](redis-beyond-caching.md)). With it, Redis cost Node more than it saved: its mean rose from 0.91
 to 1.13 ms. Redis's higher hit ratio is the next section. The Python p99 spreads overlap (no difference
-measured); in Node the in-process p99 was lower and Redis's higher.
+measured). In Node the in-process p99 (1.33–1.35) was below both; Redis's (2.93–3.00) and no cache's
+(1.61–3.06) overlap.
 
 **Two caches of 1,000 are not one of 2,000.** Each instance's hit ratio, against `cache-theory`'s exact
 LRU simulation of the same stream positions with the same split, and against its steady-state curve:
@@ -299,9 +304,10 @@ is acceptable is a [staleness budget](cache-consistency.md); removing entries on
 
 ### What would change the answer
 
-- **How many instances serve the same keys?** One or two: an in-process cache gives nearly the full hit
-  ratio at the lowest cost per hit. Many, behind a round-robin balancer: each gets only its own size's
-  hit ratio for N copies of the memory, and a shared cache serves more requests from the same memory.
+- **How many instances serve the same keys?** One: an in-process cache gets the hit ratio of a shared
+  cache of its size, at the lowest cost per hit. Two or more behind a round-robin balancer: each gets only
+  its own size's ratio (6.4 points below a shared cache of the same total memory at two, here), so a
+  shared cache serves more requests from that memory.
 - **Is a miss expensive against a network round trip?** Python's 3.4 ms render made either cache pay. A
   cheap origin (Node's 0.9 ms) gained from the in-process cache and lost from Redis.
 - **May two users see different versions of an entry, for up to a TTL?** If not, an in-process cache
@@ -309,9 +315,10 @@ is acceptable is a [staleness budget](cache-consistency.md); removing entries on
 - **Do you deploy many times a day?** Then every deploy empties every in-process cache, and the database
   sees the miss rate of a cold start (1.3–1.6 times the steady one in the first second here); a shared
   cache keeps its contents.
-- **Does the working set fit in each instance's memory, times the number of processes?** At about 6.3 KB
-  per entry here, 1,000 entries cost 6 MB per process. Multiply by instances and workers before choosing
-  the size.
+- **Does the cache you need fit in every process's memory?** At 6.2–6.3 KB per entry here, 1,000
+  entries cost about 6 MB per process, times instances and workers. If it fits, the in-process cache
+  costs only that memory. If not, each instance hits like the smaller cache it can afford: prefer one
+  shared cache, or a small in-process layer in front of it.
 - **Do handlers run on threads (sync Python, thread pools)?** Then the cache needs a lock. On one event
   loop it needs none, but concurrent misses for a key still each load it.
 
