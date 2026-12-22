@@ -108,3 +108,5 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `caching-patterns.md` covers where reads and writes go; the staleness each pattern produces, and the budget for it, is in [Consistency implications](cache-consistency.md).
 
 > `latency-statistics.md` covers percentile maths and tail amplification; generating load and the measuring errors it can introduce are in [Load testing](load-testing.md).
+
+> `cache-invalidation.md` covers when and how cache entries are removed, including invalidation sent after a commit; publishing that message reliably is [Phase 6 — The dual-write problem and the transactional outbox pattern](../06-async-and-distributed/transactional-outbox.md), or [Phase 6 — Change Data Capture](../06-async-and-distributed/change-data-capture.md) from the database's log.

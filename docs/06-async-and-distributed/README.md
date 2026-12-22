@@ -70,3 +70,5 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `consistency-models.md` covers the consistency models themselves; staleness budgets for a cache in front of a store are [Phase 4 — Cache consistency](../04-caching-and-performance/cache-consistency.md).
 
 > `cqrs.md` covers separate read and write models as architecture; precomputed read models as a performance technique are [Phase 4 — Precomputation](../04-caching-and-performance/precomputation.md).
+
+> `transactional-outbox.md` and `change-data-capture.md` cover delivering the event that a write happened, reliably, from the transaction or from the database's log; removing cache entries when it arrives is [Phase 4 — Invalidation strategies](../04-caching-and-performance/cache-invalidation.md).
