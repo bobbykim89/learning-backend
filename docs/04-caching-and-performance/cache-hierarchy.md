@@ -221,7 +221,7 @@ buffer pool is the database's own memory, not a copy of it, so it adds no lag.
 | Reverse proxy | in front of the origin | 0.55 / 0.50 ms | as the CDN | purge, ban, restart | one `max-age`, plus grace |
 | In-process | inside each instance | 0.26 / 0.11 ms | every request to that instance | TTL, eviction, restart, one instance at a time | its TTL, on each instance's own clock |
 | Redis | beside the instances | 0.80 / 0.55 ms | every instance | `DEL`, TTL, eviction | its TTL, plus any layer filled from it |
-| Precomputed table | in the database | not measured here | queries, under the database's grants | refresh | the refresh interval |
+| Precomputed table | in the database | not measured here | queries, under the database's grants | refresh, or the write itself | up to the refresh interval for a view or job; nothing if kept in the write's transaction ([Precomputation](precomputation.md)) |
 | Shared buffers | in the database | 0.05 ms saved per article | queries, under the database's grants | its own replacement | never |
 
 **Cache near the client.** A hit there skips every hop behind it: the browser hit (0.285 ms) and the
@@ -249,10 +249,16 @@ personalised response:
 - **App layers:** yes, if the user is part of the [cache key](cache-key-design.md).
 - **The database layers:** yes; they hold everyone's rows but serve them only through queries the
   application authorises.
-- **The CDN and the reverse proxy:** no. Varnish's built-in VCL answered `MISS` twice for the `private`
-  response (`cache_hitmiss` 1), and passed both requests carrying a `Cookie` (`s_pass` 2), while the same
-  URL without one was a `MISS` then a `HIT`. That protection is configuration: a VCL that strips
-  cookies, or a CDN told to ignore them, removes it ([HTTP caching](http-caching.md)).
+- **The CDN and the reverse proxy:** not by default, and not safely. RFC 9111 §5.2.2.7: `private`
+  "indicates that a shared cache MUST NOT store the response", and §3.5 keeps a shared cache from
+  reusing a response to a request with `Authorization` unless `public`, `s-maxage` or `must-revalidate`
+  allows it. Varnish's built-in VCL answered `MISS` twice for a `private` response (`cache_hitmiss` 1),
+  and passed both requests carrying a `Cookie` (`s_pass` 2), while the same URL without one was a `MISS`
+  then a `HIT`; its handling of `Authorization` is in [HTTP caching](http-caching.md). That protection
+  is configuration: a VCL that strips cookies, or a CDN told to ignore them, removes it. A per-user key
+  (`Vary: Cookie`, or the user in the [cache key](cache-key-design.md)) is permitted, but splits the
+  cache into one copy per user, so its hit ratio is a private cache's at a shared cache's risk. Pass
+  personalised responses through these layers.
 
 Put each response in the frontmost layer whose audience matches the response's, and whose reach for
 emptying matches how fast a change must show.
@@ -260,8 +266,9 @@ emptying matches how fast a change must show.
 ### What would change the answer
 
 - **Is the response the same for every reader allowed to see it?** If yes, every layer may hold it, the
-  CDN and reverse proxy included, and the front ones save the most. If it depends on who asks, only the
-  browser (`private`) and app layers keyed by user may; the shared HTTP layers must pass it.
+  CDN and reverse proxy included, and the front ones save the most. If it depends on who asks, the
+  browser (`private`) and app layers keyed by user hold it; the shared HTTP layers should pass it, since
+  a per-user key there is permitted but keeps one copy per user.
 - **How soon after a write must every reader see it?** Within seconds: cache near the data, in one
   layer you can empty, because stacking adds TTLs and the browser cannot be purged. Within minutes or
   more: browser and CDN layers with a `max-age` of that length are safe, and they remove the most load.
