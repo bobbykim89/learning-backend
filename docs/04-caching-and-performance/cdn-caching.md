@@ -187,20 +187,33 @@ def save_body(conn: psycopg.Connection, article_id: int, body_md: str) -> None:
 <details><summary>Answer</summary>
 
 A purge by URL removes one cache key, and the article is stored under many: every query string a
-reader arrived with is another object. Against Varnish with 11 stored variants of `/articles/26568`
-(bare and `?utm_source=v1` to `v10`), `save_body` left 10 of the 11 serving the old `ETag` until their
-`max-age` ran out; only the bare URL was refetched. Normalising the key merges the variants the
-origin ignores, but not ones it reads. Fix: purge by tag, so every stored variant of the article goes,
-whatever its URL. The tag is set when the object is stored, from the ID alone:
+reader arrived with is another object, and so is every spelling of the ID the service accepts. Both
+services answered `/articles/026568` and `/articles/%32%36%35%36%38` with article 26568. Against Varnish
+with 14 stored variants (bare, `?utm_source=v1` to `v10`, two zero-padded, one percent-encoded),
+`save_body` left 13 of the 14 serving the old `ETag` until their `max-age` ran out; only the bare URL
+was refetched. Normalising the key merges the variants the origin ignores, but not ones it reads. Fix:
+purge by tag, so every stored variant of the article goes, whatever its URL. The origin sends the tag
+(`xkey`, read by Varnish's `xkey` module) from the row it loaded, not from the URL:
 
-```text
-sub vcl_backend_response {
-    set beresp.http.x-url = bereq.url;
-    set beresp.http.xkey = "article-" + regsub(bereq.url, "^/articles/([0-9]+).*$", "\1");
-}
+```python
+    headers = cache_headers(ARTICLE_CC) | {
+        "ETag": etag, "Last-Modified": formatdate(epoch, usegmt=True),
+        "xkey": f"article-{id_}"}  # from the row, whatever spelling of the ID was asked for
 ```
 
-With the tag purge below substituted, 0 of 11 served the old version, in Python and in TypeScript:
+```typescript
+  res.set({
+    ...cacheHeaders(ARTICLE_CC),
+    ETag: etag,
+    "Last-Modified": new Date(Number(row.epoch) * 1000).toUTCString(),
+    xkey: `article-${row.id}`, // from the row, whatever spelling of the ID was asked for
+  });
+```
+
+A tag cut from the URL in VCL instead (`regsub` on `bereq.url`) gave the zero-padded copies
+`article-026568` and `article-0026568`, and the percent-encoded one no ID at all, so 3 of 14 kept the
+old version after the tag purge. With the origin's tag and the tag purge below substituted, 0 of 14
+served the old version, in Python and in TypeScript, against either service:
 
 ```python
 def purge_article(article_id: int) -> None:
@@ -226,11 +239,12 @@ export async function purgeArticle(articleId: number): Promise<void> {
 ```
 
 Both raised on an error status, and after 2.0 s against a server that never answered. A ban on the
-path does the same in Varnish: matched against the stored URL with or without a query string, a ban
-for `/articles/26568` turned three stored variants into misses and left `/articles/265680` a hit. On a
-CDN the tag is the vendor's surrogate-key header, sent by the origin. The tag purge does not close the
-race in which a purge competes with a refill (Failure modes, below); that is [invalidation
-strategy](cache-invalidation.md)'s problem.
+path is matched against the stored URL with or without a query string: a ban for `/articles/26568`
+turned the bare and `?utm_source=v1` copies into misses, but left `/articles/026568`, the
+percent-encoded copy and `/articles/265680` hits. Like a URL purge, it sees spellings, not articles. On
+a CDN the tag is the vendor's surrogate-key header, sent by the origin in the same way. The tag purge
+does not close the race in which a purge competes with a refill (Failure modes, below); that is
+[invalidation strategy](cache-invalidation.md)'s problem.
 
 </details>
 
@@ -287,7 +301,8 @@ strategy](cache-invalidation.md).
 - **A directive the cache ignores.** Varnish 9.1.1's built-in VCL ignored `stale-if-error`,
   `must-revalidate` and the revalidation `s-maxage` requires; each policy has to be checked against the
   cache actually deployed.
-- **A purge that misses variants.** The Find the bug above: a URL purge reached 1 of 11 stored copies.
+- **A purge that misses variants.** The Find the bug above: a URL purge reached 1 of 14 stored copies,
+  and a tag cut from the URL missed the 3 that spelled the ID differently.
 - **An open purge endpoint.** Anyone who can purge can empty the cache and send the full load to the
   origin. Restrict it (an ACL here, an API token at a CDN). The ban here also splices a request header
   into a regular expression, so a caller choosing the header chooses what is banned.
