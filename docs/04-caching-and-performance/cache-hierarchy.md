@@ -69,8 +69,10 @@ a time; what it stores is the rendered article JSON:
 in-process, Redis, Varnish, a Varnish no-op), then Node's, in an order rotated each round. A run is a 10
 s warm-up then 30 s measured (6,600 Python and 45,000 Node requests); every run had 0 dropped iterations
 and 0 failures. Figures are the median [min–max] of the three rounds; percentiles use integer nearest
-rank. Load average 0.47–4.0, the session's own; an earlier session that another process disturbed was
-discarded.
+rank. Load average 0.47–4.0. Another process's test run overlapped round 1's Node runs
+(18:55:20–18:57:59, from the load monitor); round 1's Node figures differed from rounds 2–3's by at most
+0.01 ms at p50 and mean and 0.08 ms at p99, in both directions, so no effect was measured. An earlier
+session that another process disturbed was discarded.
 
 **Cache state.** Every cached run started empty (a new process, a Redis `FLUSHALL`, a new Varnish
 container), and the warm-up replays the stream positions just before the measured window, so the window
@@ -93,6 +95,10 @@ class of request:
 | Varnish | 0.55 [0.55–0.56] | 0.74 [0.73–0.76] | 0.50 [0.50–0.50] | 0.95 [0.95–1.00] | Varnish's memory, one hop from the client |
 | Redis | 0.80 [0.80–0.80] | 1.13 [1.11–1.15] | 0.55 [0.55–0.55] | 1.38 [1.36–1.38] | Redis's memory, one hop from the service |
 | No cache (full miss) | 3.16 [3.16–3.19] | 4.50 [4.41–4.57] | 0.93 [0.92–0.94] | 1.97 [1.89–2.04] | PostgreSQL's pages, then rendering |
+
+The layer topics measured the same quantities in other sessions, and in-process caching and
+precomputation did so with two instances sharing CPUs. This table is the one-session comparison:
+differences of up to 0.3 ms between topics come from session and setup, not from the layer.
 
 A full miss costs 12.2× an in-process hit in Python and 8.5× in Node; the Python service spent 2.139 ms
 of CPU per request on it, PostgreSQL 0.206 ms.
@@ -176,7 +182,8 @@ fetched through it at 4, 5 and 7 s, in three trials:
 
 Chrome's copy did not get a fresh 6 s of its own, consistent with Chrome counting the age Varnish
 reported (its use of `Age` against `Date` was not separated). Across HTTP layers the time a copy stays
-behind is bounded by one `max-age` plus the shared cache's grace.
+behind is bounded by one freshness lifetime (`s-maxage` in a shared cache that has one) plus the shared
+cache's grace.
 
 *App layers do not.* Two instances stacked an in-process layer in front of one Redis, both TTLs 10 s.
 At 0 s instance A read an article, filling Redis and its own layer; at 0.5 s a committed `UPDATE`
@@ -216,9 +223,9 @@ buffer pool is the database's own memory, not a copy of it, so it adds no lag.
 
 | Layer | Sits | Hit here, p50 (Python / Node) | Who can see what it holds | Emptied by | Behind its source by |
 |---|---|---|---|---|---|
-| Browser | the reader's device | 0.285 ms (in-page) | one user | expiry, or the user; the server cannot reach it | up to one `max-age`, counted from the origin |
-| CDN edge | near readers, many locations | not measured | everyone whose request maps to the same key | [purge](cdn-caching.md), expiry | one `max-age`, plus its [stale serving](cdn-caching.md) window |
-| Reverse proxy | in front of the origin | 0.55 / 0.50 ms | as the CDN | purge, ban, restart | one `max-age`, plus grace |
+| Browser | the reader's device | 0.285 ms (in-page) | one user | expiry, or the user; the server cannot purge it per object or on demand | up to one `max-age`, counted from the origin |
+| CDN edge | near readers, many locations | not measured | everyone whose request maps to the same key | [purge](cdn-caching.md), expiry | one freshness lifetime (`s-maxage` where set), plus its [stale serving](cdn-caching.md) window |
+| Reverse proxy | in front of the origin | 0.55 / 0.50 ms | as the CDN | purge, ban, restart | one freshness lifetime (`s-maxage` where set), plus grace |
 | In-process | inside each instance | 0.26 / 0.11 ms | every request to that instance | TTL, eviction, restart, one instance at a time | its TTL, on each instance's own clock |
 | Redis | beside the instances | 0.80 / 0.55 ms | every instance | `DEL`, TTL, eviction | its TTL, plus any layer filled from it |
 | Precomputed table | in the database | not measured here | queries, under the database's grants | refresh, or the write itself | up to the refresh interval for a view or job; nothing if kept in the write's transaction ([Precomputation](precomputation.md)) |
@@ -229,10 +236,11 @@ in-process hit (0.11–0.26 ms) were the cheapest here, and a CDN hit also skips
 Front layers shrink everything behind them: behind Varnish the origin's CPU per client request fell from
 2.139 to 0.867 ms (Python), so every back layer, the database included, needs less capacity.
 
-**Cache near the data.** One copy, one owner, emptied by code you run. It serves every client,
-including those that ignore cache headers; it can hold personal data behind the application's checks;
-its lag is one TTL you chose, not a lifetime a browser keeps after you change your mind. Front layers
-multiply copies and owners, and a browser cannot be purged at all.
+**Cache near the data.** One copy, one owner, emptied by code you run. It serves every client, including
+those that ignore cache headers; it can hold personal data behind the application's checks; its lag is
+one TTL you chose, not a lifetime a browser keeps after you change your mind. Front layers multiply
+copies and owners, and a browser cannot be purged per object or on demand: at best it is emptied when it
+next gets a response carrying `Clear-Site-Data` (not run here).
 
 **One layer or several.** For several: each catches what the one in front missed, and a popular key
 answered at the front costs that layer's price. Against: every miss pays every lookup (+0.81–0.85 ms
@@ -269,9 +277,11 @@ emptying matches how fast a change must show.
   CDN and reverse proxy included, and the front ones save the most. If it depends on who asks, the
   browser (`private`) and app layers keyed by user hold it; the shared HTTP layers should pass it, since
   a per-user key there is permitted but keeps one copy per user.
-- **How soon after a write must every reader see it?** Within seconds: cache near the data, in one
-  layer you can empty, because stacking adds TTLs and the browser cannot be purged. Within minutes or
-  more: browser and CDN layers with a `max-age` of that length are safe, and they remove the most load.
+- **How soon after a write must every reader see it?** Within seconds: cache in one layer you can empty,
+  near the data or a shared layer you purge on write, because stacking adds TTLs and the browser cannot
+  be purged on demand. Within minutes or more: browser and CDN layers with a freshness lifetime of that
+  length (`max-age`, and `s-maxage` in a shared cache that has one) are safe, and they remove the most
+  load.
 - **Is a miss's cost in the work or in reading the data?** In the work, as here, where rendering made a
   full miss 3.16 ms against a 0.43 ms query: cache the finished body in an HTTP or app layer, because a
   bigger buffer pool would save 0.05 ms. In reading the data: a larger buffer pool or a precomputed
@@ -291,8 +301,8 @@ emptying matches how fast a change must show.
   penalty can outweigh the hits ([Cache theory](cache-theory.md) gives the break-even). A layer that
   fails slowly makes every miss wait for its timeout: 102–104 ms per request with Redis paused, against
   an uncached request's 3 ms.
-- **Back layers see a colder stream.** Behind any of the caches the database's buffer hit ratio fell
-  from 0.987 to 0.94–0.96 while its reads stayed the same, so a back layer's dashboard read after a
+- **Back layers see a colder stream.** Behind any of the caches the database's buffer hit ratio (Node)
+  fell from 0.987 to 0.94–0.96 while its reads stayed the same, so a back layer's dashboard read after a
   front layer goes in looks like a regression, and alarms set on its old ratio fire. The other way, a
   front layer that empties or fails sends the whole stream back at once ([Cache
   stampede](cache-stampede.md), [Cache failure patterns](cache-failure-patterns.md)).

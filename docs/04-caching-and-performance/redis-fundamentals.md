@@ -150,8 +150,7 @@ hash, 6 fields, EXPIRE   6,940             +817 (fields and values: 6,024 bytes)
 
 The TTL cost about 37 bytes; the hash cost 85 more than the string though it stored 99 fewer bytes, in
 the `hashtable` encoding rather than the compact `listpack`, consistent with `html` exceeding
-`hash-max-listpack-value` (64). Filler of the same length used the same memory as the JSON (`MEMORY
-USAGE` mean 6,807.1 bytes for both), which the eviction replays rely on.
+`hash-max-listpack-value` (64).
 
 **Expiration, observed.** 10,000 keys of 6,000 bytes with `PX 1000`, loaded in 0.73 s, then only
 counters read. With active expiry on, all were gone by 1.75 s and `used_memory` fell from 63.7 MB to 1.6
@@ -192,7 +191,7 @@ top-k / Belady                               0.618 / 0.665                      
 - **`volatile-lru`, `-lfu`, `-random` and `-lrm` came within 0.15 points of their `allkeys-*` twins**:
   every key had a TTL. With one TTL for all, `volatile-ttl` and `lrm` (each key written once) evict the
   oldest: both matched FIFO.
-- **`allkeys-lru` at 8 MB was 4.1 points below exact LRU, level with random**; 10 samples changed
+- **`allkeys-lru` at 8 MB was 4.1 points below exact LRU, 0.2 points above random**; 10 samples changed
   nothing. Exact LRU at about 1,000 entries keeps a key for about 1,736 requests (`cache-theory`'s T_C),
   0.1–0.2 s at replay speed, and `OBJECT IDLETIME` counts whole seconds. Paced at 250 requests a second
   (requests 50,000–150,000, three runs), `allkeys-lru` gave 0.4999 [0.4998–0.5001] against exact LRU's
@@ -315,16 +314,16 @@ budget](cache-consistency.md) and its removal on change is [invalidation](cache-
 - **How many instances of the service are there?** One: an in-process cache gives the same hit ratio
   without the hop. Many: Redis gives them one shared hit ratio instead of N cold, drifting ones.
 - **Is a miss expensive against a round trip to Redis?** If so, a cache pays: Python's 3.2 ms render
-  against a 0.80 ms hit cut the mean by a third. If not, it barely does (Node: 1.0 ms against 0.58, a
-  tenth), and in both the p99 rose, because a miss also paid the cache's round trips.
+  against a 0.80 ms hit cut the mean by a third. If not, it barely does (Node, at a 0.75 hit ratio: 1.0
+  ms against 0.58, a tenth), and in both the p99 rose, because a miss also paid the cache's round trips.
 - **Does the working set fit under `maxmemory`?** If the memory holds most of what is read, the policy
   barely matters and the cheapest one will do; if it holds a small fraction (1% of IDs at 8 MB here),
   the policy moved the hit ratio by 12.8 points.
 - **Does popularity shift over hours, or hold steady?** Steady, independent requests favour
   `allkeys-lfu`; shifts and bursts favour `allkeys-lru`, which forgets old popularity at once.
-- **Must a request succeed when Redis does not answer?** If so, set connect and command timeouts and
-  fall through, as above, and size the database for every read; with the libraries' defaults a paused
-  Redis held a request for 59 s (Python) or indefinitely (Node).
+- **Must a request succeed when Redis does not answer?** If so, set connect and command timeouts, fall
+  through, as above, and size the database for every read (at the defaults a paused Redis held a request
+  59 s in Python, indefinitely in Node). If it may fail, the database need not take every read.
 - **Do keys that must never be evicted live in the same instance?** If so, `noeviction` or a
   `volatile-*` policy with TTLs only on cache entries; if not, `allkeys-*`, which needs no TTL to
   choose.
@@ -341,9 +340,8 @@ budget](cache-consistency.md) and its removal on change is [invalidation](cache-
   `OOM`, the cache keeps whatever arrived first, and `used_memory` can sit above `maxmemory`.
 - **One slow command delays every client:** the 280 ms script above stalled every `GET` for as long; a
   command whose cost grows with the keyspace, like `KEYS`, grows that stall with it.
-- **Memory beyond the data:** 12% over the JSON per string entry here, plus the empty server's 1.6 MB.
-  Replication and append-only-file buffers are not counted against `maxmemory` (eviction page, section
-  "Setting maxmemory for a replicated or persisted instance"), so a replicated instance needs headroom.
+- **Memory beyond the data:** 12% over the JSON per string entry here, plus the empty server's 1.6 MB,
+  and whatever a replicated or persisted instance holds outside `maxmemory` (Open questions).
 - **A restart empties it:** all reads hit the database until the [working set](cache-theory.md) is back.
 - **Cost to run:** one more server, its memory, monitoring (`INFO stats`), failover, and client
   settings.
@@ -362,6 +360,8 @@ defaults, in their sources and against a paused server. Not checked:
 - Active expiry with millions of keys or mass expiry (`hz` 10 here); only 10,000 keys were observed.
 - I/O threads (`io-threads` > 1), and round trips on a real network: every number here went through
   Docker Desktop's port forwarding.
+- What `maxmemory` leaves out: the eviction page says replication and append-only-file buffers are not
+  counted against it (section "Setting maxmemory for a replicated or persisted instance"). Not run.
 
 ## Sources
 

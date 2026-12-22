@@ -70,6 +70,7 @@ WHERE a.id = %(id)s
 ON CONFLICT (id) DO UPDATE
 SET author_id = EXCLUDED.author_id, slug = EXCLUDED.slug, title = EXCLUDED.title,
     author = EXCLUDED.author, html = EXCLUDED.html, updated_at = EXCLUDED.updated_at"""
+LOCK_AUTHOR = "SELECT 1 FROM authors WHERE id = (SELECT author_id FROM articles WHERE id = %s) FOR SHARE"
 
 
 async def save_body(conn: AsyncConnection, article_id: int, body_md: str) -> bool:
@@ -81,12 +82,13 @@ async def save_body(conn: AsyncConnection, article_id: int, body_md: str) -> boo
             (body_md, article_id))
         if cur.rowcount == 0:
             return False
+        await conn.execute(LOCK_AUTHOR, (article_id,))  # waits out a rename in progress
         await conn.execute(UPSERT, {"id": article_id, "html": html})
     return True
 ```
 
 ```typescript
-// UPSERT: the same statement, with $1 for the id and $2 for the html
+// UPSERT and LOCK_AUTHOR: the same statements, with $1 for the id and $2 for the html
 export async function saveBody(pool: pg.Pool, articleId: bigint, bodyMd: string): Promise<boolean> {
   const html = md.render(bodyMd); // render before the transaction: no row lock held meanwhile
   const client = await pool.connect();
@@ -98,6 +100,7 @@ export async function saveBody(pool: pg.Pool, articleId: bigint, bodyMd: string)
       await client.query("ROLLBACK");
       return false;
     }
+    await client.query(LOCK_AUTHOR, [articleId.toString()]); // waits out a rename in progress
     await client.query(UPSERT, [articleId.toString(), html]);
     await client.query("COMMIT");
     return true;
@@ -113,7 +116,10 @@ export async function saveBody(pool: pg.Pool, articleId: bigint, bodyMd: string)
 Both saved the same Markdown for article 4,242 in turn, the row restored in between, and left identical
 `article_page` rows; both returned false for an unknown ID and raised PostgreSQL's out-of-range error for
 an ID past `bigint`. The copied `author` has a second writer: a rename updates `authors` and every
-`article_page` row of that author in one transaction, 11.4–13.8 ms for an author of 97 articles.
+`article_page` row of that author in one transaction, 11.4–13.8 ms for an author of 97 articles. With a
+rename held open, `save_body` without the `FOR SHARE` line read the old name from its statement's
+snapshot, waited on the rename's row lock and wrote the old name over the new one, in 5 of 5 trials per
+runtime; with the line it waited at the lock first and kept the new name in 5 of 5.
 
 **Read.** The service reads one row by primary key from `article_page` and renders nothing. For Part A's
 3,043 parity requests both runtimes returned bodies identical to the render path's. Under the load of
@@ -148,17 +154,17 @@ GROUP BY au.id;
 ```
 
 `REFRESH MATERIALIZED VIEW author_stats` runs the query again over all 100,000 articles: 65–73 ms with
-nothing changed, 69–75 ms after 1,000 articles changed (five runs each). How much had changed barely
-mattered. `CONCURRENTLY` failed until the view had a unique index ("cannot refresh materialized view
-"public.author_stats" concurrently"), then took 72–80 ms. The PostgreSQL documentation: without it, "a
-refresh which affects a lot of rows will tend to use fewer resources and complete more quickly, but could
-block other connections which are trying to read from the materialized view" (REFRESH MATERIALIZED VIEW,
-"Parameters"). Held open in a transaction, a plain refresh held `AccessExclusiveLock` on the view
-(`pg_locks`), and another session's `SELECT` hit its 500 ms `lock_timeout`; a concurrent one held
-`AccessShareLock`, `ExclusiveLock` and `RowExclusiveLock`, and the `SELECT` answered in 1 ms. A second
-refresh of the same kind timed out in both cases. With a reader querying the view in a loop
-(three runs each), a plain refresh of 75–80 ms made it wait on its `AccessShareLock` for up to 74–79 ms;
-during a concurrent one of 88–89 ms it completed 252–266 reads, the slowest 0.5–0.6 ms (median 0.32 ms).
+nothing changed, 69–75 ms after 1,000 articles changed (five runs each). `CONCURRENTLY` failed until the
+view had a unique index ("cannot refresh materialized view "public.author_stats" concurrently"), then
+took 72–80 ms. The PostgreSQL documentation: without it, "a refresh which affects a lot of rows will tend
+to use fewer resources and complete more quickly, but could block other connections which are trying to
+read from the materialized view" (REFRESH MATERIALIZED VIEW, "Parameters"). Held open in a transaction, a
+plain refresh held `AccessExclusiveLock` on the view (`pg_locks`), and another session's `SELECT` hit its
+500 ms `lock_timeout`; a concurrent one held `AccessShareLock`, `ExclusiveLock` and `RowExclusiveLock`,
+and the `SELECT` answered in 1 ms. A second refresh of the same kind timed out in both cases. With a
+reader querying the view in a loop (three runs each), a plain refresh of 75–80 ms made it wait on its
+`AccessShareLock` for up to 74–79 ms; during a concurrent one of 88–89 ms it completed 252–266 reads, the
+slowest 0.5–0.6 ms (median 0.32 ms before it).
 
 As a table a trigger keeps, on every insert, delete or change of an article's author or `updated_at`,
 with an index on `articles (author_id, updated_at DESC)` (3104 kB) for its two subqueries:
@@ -191,39 +197,37 @@ As a table a scheduled job keeps: one `INSERT … SELECT … GROUP BY … ON CON
 WHERE … IS DISTINCT FROM …` that recomputes every author and writes only the rows whose values changed.
 It took 45 ms to fill and 36–38 ms per run after, changed rows or not.
 
-**How stale each form is.** For 30 s a writer changed a random article of author 1 every 100 ms with
-`save_body`, the trigger attached. The concurrent refresh and the job each ran every 5 s, at random
-offsets. A poller read the truth (`max(updated_at)` from `articles`) and all four forms in one statement
-every 20 ms. Three runs; a form is stale in a poll when its value differs from the truth's:
+**How far behind each form is.** For 30 s a writer changed a random article of author 1 every 100 ms with
+`save_body` as shown, the trigger attached. The concurrent refresh and the job each ran every 5 s, at
+random offsets. A poller read the truth (`max(updated_at)` from `articles`) and all four forms in one
+statement, with a 20 ms pause between polls. Three runs, in a later session; a form is behind in a poll
+when its value differs from the truth's:
 
 ```text
-                     polls stale        lag of a write, median    max
+                     polls behind       lag of a write, median    max
 read model           0%                 0 ms                      0 ms
 trigger rollup       0%                 0 ms                      0 ms
-job rollup           99.3–99.5%         2,307–2,422 ms            4,998–5,032 ms
-materialized view    99.8–99.9%         2,359–2,493 ms            5,051–5,084 ms
+job rollup           99.6–100%          2,331–2,463 ms            4,997–5,026 ms
+materialized view    99.7–99.9%         2,325–2,424 ms            5,030–5,086 ms
 ```
 
-Kept in the write's transaction, a form was never behind; refreshed every 5 s, it lagged half an
-interval at the median and a whole one at worst.
-
 **What each costs a write.** 1,000 edits of random articles, one at a time, each its own transaction,
-under four configurations; PostgreSQL CPU from its container's cgroup. Three interleaved rounds, a
-`CHECKPOINT` before each configuration, and no checkpoint or autovacuum during any run:
+under four configurations; PostgreSQL CPU from its container's cgroup. Three interleaved rounds in that
+later session, a `CHECKPOINT` before each configuration, no checkpoint or autovacuum in any run:
 
 ```text
                                                     PostgreSQL CPU per edit, ms
-UPDATE alone                                        0.282 [0.279–0.286]
-UPDATE and the read-model row (save_body)           0.579 [0.570–0.795]
-UPDATE, with an index on (author_id, updated_at)    0.299 [0.298–0.303]
-UPDATE, with that index and the rollup trigger      0.511 [0.469–0.548]
+UPDATE alone                                        0.263 [0.258–0.264]
+UPDATE and the read-model row (save_body)           0.629 [0.625–0.631]
+UPDATE, with an index on (author_id, updated_at)    0.267 [0.265–0.269]
+UPDATE, with that index and the rollup trigger      0.472 [0.454–0.486]
 ```
 
-An earlier session's two undisturbed rounds were within 0.04 ms of these medians. The read model or the
-trigger rollup roughly doubled the database's work per edit. `save_body` also renders in the client, about
-1.4 ms per article (the build's 137 s for 100,000), and its mean time per edit exceeded the bare
-`UPDATE`'s in the same round by 2.8–4.2 ms. The bare `UPDATE`'s own mean moved between 1.06 and 2.49 ms
-from round to round, cause not established, so client times are compared only within a round.
+Before the `FOR SHARE` line, an earlier session gave `save_body` 0.570–0.795 ms (no difference measured),
+the other rows within 0.04 ms of these. The read model or the trigger rollup roughly doubled the
+database's work per edit. `save_body` also renders in the client, about 1.4 ms per article (the build's
+137 s for 100,000), and its mean time per edit exceeded the bare `UPDATE`'s (1.05–1.09 ms) in the same
+round by 3.1–3.2 ms.
 
 ### Find the bug
 
@@ -235,18 +239,19 @@ transaction. Author renames update `article_page` themselves, as above; `md` is 
 `UPSERT_ROW` inserts or replaces one `article_page` row from the seven values.
 
 ```python
-CHANGED = """SELECT a.id, a.author_id, a.slug, a.title, au.display_name, a.body_md, a.updated_at
-FROM articles a JOIN authors au ON au.id = a.author_id
-WHERE a.updated_at > (SELECT coalesce(max(updated_at), '-infinity') FROM article_page)"""
+CHANGED = """SELECT id, author_id, slug, title, body_md, updated_at FROM articles
+WHERE updated_at > (SELECT coalesce(max(updated_at), '-infinity') FROM article_page)"""
+AUTHORS = "SELECT id, display_name FROM authors WHERE id = ANY (%s) ORDER BY id FOR SHARE"
 
 
 async def refresh_pages(conn: AsyncConnection) -> int:
     """Re-render every article changed since the newest page in the read model."""
     rows = await (await conn.execute(CHANGED)).fetchall()
-    pages = [(i, a, s, t, au, md.render(body), u) for i, a, s, t, au, body, u in rows]
+    pages = [(i, a, s, t, md.render(body), u) for i, a, s, t, body, u in rows]
     async with conn.transaction():
-        for page in pages:
-            await conn.execute(UPSERT_ROW, page)
+        names: dict[int, str] = dict(await (await conn.execute(AUTHORS, (list({p[1] for p in pages}),))).fetchall())
+        for i, a, s, t, html, u in pages:
+            await conn.execute(UPSERT_ROW, (i, a, s, t, names[a], html, u))
     return len(pages)
 ```
 
@@ -254,13 +259,13 @@ async def refresh_pages(conn: AsyncConnection) -> int:
 
 `now()` is not the commit time. PostgreSQL's current-time functions "return the start time of the current
 transaction, their values do not change during the transaction" (Date/Time Functions, 9.9.5). A writer
-that begins before another and commits after it stores the older `updated_at`. If the job runs between the
-two commits, it copies the newer row, its watermark moves past the older one, and when the older one
+that begins before another and commits after it stores the older `updated_at`. If the job runs between
+the two commits, it copies the newer row, its watermark moves past the older one, and when the older one
 commits it is below the watermark and is never selected again. READ COMMITTED keeps it hidden until then.
-Four writers ran for 30 s, the job every second, and three more job runs followed after the writers
-stopped. 39, 25 and 30 of the 769, 777 and 775 edited articles (3.2–5.1%) were left with an old page, and
-would stay so, consistent with this. `clock_timestamp()` would narrow the gap without closing it, since
-the commit still follows the stamp (not run).
+On a freshly built read model, four writers ran for 30 s, the job every second, and three more job runs
+followed after the writers stopped. 38, 34 and 31 of the 770, 777 and 774 edited articles (4.0–4.9%) were
+left with an old page, and would stay so, consistent with this. `clock_timestamp()` would narrow the gap
+without closing it, since the commit still follows the stamp (not run).
 
 The fix records which rows changed instead of when. A trigger queues the ID in the writer's transaction,
 so it becomes visible when the write does. The job renders what is queued, then in one transaction writes
@@ -282,29 +287,31 @@ async def refresh_dirty(conn: AsyncConnection) -> int:
     """Re-render every article a committed write has marked in page_dirty."""
     marked = await (await conn.execute("SELECT seq, id FROM page_dirty")).fetchall()
     rows = await (await conn.execute(DIRTY, (list({i for _, i in marked}),))).fetchall()  # CHANGED, by id
-    pages = [(i, a, s, t, au, md.render(body), u) for i, a, s, t, au, body, u in rows]
+    pages = [(i, a, s, t, md.render(body), u) for i, a, s, t, body, u in rows]
     async with conn.transaction():
-        for page in pages:
-            await conn.execute(UPSERT_ROW, page)
+        names: dict[int, str] = dict(await (await conn.execute(AUTHORS, (list({p[1] for p in pages}),))).fetchall())
+        for i, a, s, t, html, u in pages:
+            await conn.execute(UPSERT_ROW, (i, a, s, t, names[a], html, u))
         await conn.execute("DELETE FROM page_dirty WHERE seq = ANY (%s)", ([s for s, _ in marked],))
     return len(pages)
 ```
 
-Same runs with the fix: 0 stale pages of 770, 752 and 774, and the queue empty at the end. Updating the
+Same runs with the fix: 0 pages behind of 769, 777 and 773, and the queue empty at the end. Updating the
 page in the write's transaction, as `save_body` does, also avoids it.
 
 </details>
 
 ## Tradeoffs & when it's wrong
 
-**Precompute or cache.** For a read model: no misses, so every read costs about the same and the p99
-fell with the mean; one copy that every instance shares and no restart empties; and kept in the write's
-transaction it is never stale. Against: it holds every row, read or not (255 MB, where a cache of 1,000
-entries served half the requests); each copied field needs a writer for each of its sources (the rename
-above); every write pays for it; and a change to the renderer means rebuilding all of it (2.5 minutes of
-one core here). For a cache ([In-process caching](in-process-caching.md), [Redis](redis-fundamentals.md)):
-it holds only what is read, writes are untouched, and new code fills it as entries expire. Against:
-misses, and staleness up to the TTL ([Consistency implications](cache-consistency.md)).
+**Precompute or cache.** For a read model: no misses, so every read costs about the same and the p99 fell
+with the mean; one copy that every instance shares and no restart empties; and kept in the write's
+transaction it is never behind. Against: it holds every row, read or not (255 MB, where a cache of 1,000
+entries served half the requests); each copied field needs a writer for each of its sources, and a lock
+to keep them apart (the rename above); every write pays for it; and a change to the renderer means
+rebuilding all of it (2.5 minutes of one core here). For a cache ([In-process
+caching](in-process-caching.md), [Redis](redis-fundamentals.md)): it holds only what is read, writes are
+untouched, and new code fills it as entries expire. Against: misses, and an old version served for up to
+the TTL ([Consistency implications](cache-consistency.md)).
 
 **In the write, by trigger, or on a schedule.** Kept in the write's transaction (the read model, the
 trigger rollup), the form is never behind, and the write pays: about twice the database CPU per edit
@@ -321,7 +328,8 @@ recomputes everything each time; a job can recompute only what changed, if it ca
   transaction. If an interval behind is acceptable (5 s at worst here), a view or job spares the write.
 - **Is the aggregate's source large, or the refresh frequent?** A materialized view recomputes from the
   whole source every time (65–75 ms for 100,000 rows, whether 0 or 1,000 changed). A large source favours
-  a trigger, or a job that recomputes only what changed (not run here).
+  a trigger, or a job that recomputes only what changed (not run here); a small source, or rare
+  refreshes, favour the view, which needs no code.
 - **Can readers wait out a refresh?** If not, `REFRESH … CONCURRENTLY` with a unique index, or a table
   kept by a trigger or job: a plain refresh blocked reads for its whole 75–80 ms. If they can, a plain
   refresh will do.
@@ -332,9 +340,9 @@ recomputes everything each time; a job can recompute only what changed, if it ca
 
 ## Failure modes & operational cost
 
-- **The precomputed form drifts from its source.** A field copied in but not rewritten when its source
-  changes (the author's name), or a job that misses some writes (the Find the bug). Nothing reports it;
-  only a query comparing the two, such as rows whose `updated_at` differs from the article's, finds it.
+- **The precomputed form drifts from its source.** A copied field not rewritten when its source changes,
+  or written from an old read (a rename without `FOR SHARE`); a job that misses writes (the Find the
+  bug). Nothing reports it; only a query comparing the two, such as on `updated_at`, finds it.
 - **A trigger rollup without its lock, or with it.** Without, concurrent writers leave a wrong count until
   the next write for that author; with it, every writer for one author waits for the one before.
 - **A plain refresh blocks readers.** Every read of the view waits for the whole refresh. `CONCURRENTLY`

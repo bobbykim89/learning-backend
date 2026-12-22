@@ -228,22 +228,26 @@ export async function purgeArticle(articleId: number): Promise<void> {
 Both raised on an error status, and after 2.0 s against a server that never answered. A ban on the
 path does the same in Varnish: matched against the stored URL with or without a query string, a ban
 for `/articles/26568` turned three stored variants into misses and left `/articles/265680` a hit. On a
-CDN the tag is the vendor's surrogate-key header, sent by the origin.
+CDN the tag is the vendor's surrogate-key header, sent by the origin. The tag purge does not close the
+race in which a purge competes with a refill (Failure modes, below); that is [invalidation
+strategy](cache-invalidation.md)'s problem.
 
 </details>
 
 ## Tradeoffs & when it's wrong
 
 **Caching at the edge, or only at the origin.** For the edge: hits never cross to the origin, so the
-origin is sized for misses (59.5% of requests never reached it here, in a cache at most 40 s old), clients get
-answers from nearby, and stale serving keeps known objects answering through an outage (58% of requests
-answered while the origin was down, against none without a cache). Against: it is a second copy keyed by
-URL, which the origin's code does not control, so every write needs a purge that reaches every variant
-and every location; stale serving shows old data by design; a personalised response stored there
-leaks; and what a request saw depends on which location and object age, which is harder to debug. For
-origin-only caching ([Redis](redis-fundamentals.md), [in-process](in-process-caching.md)): keys are
-the code's own and one place is invalidated. Against: every request still makes the network trip and
-needs the origin up.
+origin is sized for misses (59.5% of requests never reached it here, in a cache at most 40 s old),
+clients get answers from nearby, and stale serving keeps known objects answering through an outage (58%
+of requests answered while the origin was down with `stale-while-revalidate=60`, 40% with the default 10
+s grace, against none without a cache). Against: it is a second copy keyed by URL, which the origin's
+code does not control, so every write needs a purge that reaches every variant and every location; stale
+serving shows old data by design; a personalised response stored there leaks; and what a request saw
+depends on which location and object age, which is harder to debug. For origin-only caching
+([Redis](redis-fundamentals.md), [in-process](in-process-caching.md)): keys are the code's own, and Redis
+is invalidated in one place, where an in-process cache must be reached instance by instance ([In-process
+caching](in-process-caching.md)). Against: every request still makes the network trip and needs the
+origin up.
 
 **A long stale window, or a short one.** Long: outages and slow revalidations are hidden for what is
 stored. Short: readers see current data or an error, never a version minutes old. RFC 5861 puts it

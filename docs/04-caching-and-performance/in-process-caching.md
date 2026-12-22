@@ -27,9 +27,9 @@ where reads and writes go is [Caching patterns](caching-patterns.md), and when e
 
 Keeping results already computed is as old as memoisation, and a service running as one long-lived
 process could serve most requests from a dictionary. Scaling out put many processes behind a load
-balancer, each with its own dictionary. Shared cache servers (memcached, then Redis) moved the cache out
-of the process for a round trip per lookup; the in-process cache stayed, because a hit without that
-round trip is the cheapest there is.
+balancer, each with its own dictionary. Cache servers every instance shares (memcached, then Redis) moved
+the cache out of the process for a round trip per lookup; the in-process cache stayed, because a hit
+without that round trip is the cheapest there is.
 
 ## Smallest example
 
@@ -143,12 +143,13 @@ Node 1,500/s
 ```
 
 An in-process hit took 0.30 ms (Python) and 0.12 ms (Node) at the median, against 0.82 and 0.56 ms for a
-Redis hit. Redis CPU per request was 0.088 ms (Python) and 0.057 ms (Node). Every Redis round trip went
-through Docker Desktop's port forwarding, about 375 µs per call from Python ([Redis beyond
-caching](redis-beyond-caching.md)). With it, Redis cost Node more than it saved: its mean rose from 0.91
-to 1.13 ms. Redis's higher hit ratio is the next section. The Python p99 spreads overlap (no difference
-measured). In Node the in-process p99 (1.33–1.35) was below both; Redis's (2.93–3.00) and no cache's
-(1.61–3.06) overlap.
+Redis hit ([Redis fundamentals](redis-fundamentals.md) measured 0.80 and 0.58 in another session, with
+one instance). Redis CPU per request was 0.088 ms (Python) and 0.057 ms (Node). Every Redis round trip
+went through Docker Desktop's port forwarding, about 375 µs per call from Python in another session
+([Redis beyond caching](redis-beyond-caching.md)). With it, Redis cost Node more than it saved: its mean
+rose from 0.91 to 1.13 ms. Redis's higher hit ratio is the next section. The Python p99 spreads overlap
+(no difference measured). In Node the in-process p99 (1.33–1.35) was below both; Redis's (2.93–3.00) and
+no cache's (1.61–3.06) overlap.
 
 **Two caches of 1,000 are not one of 2,000.** Each instance's hit ratio, against `cache-theory`'s exact
 LRU simulation of the same stream positions with the same split, and against its steady-state curve:
@@ -163,12 +164,13 @@ shared Redis, about 2,000       0.5723 (0.5702)        0.5717 (0.5746)        LR
 
 Each instance got the hit ratio of a cache of its own size, not of the 2,000 entries the pair holds. Each
 instance sees every other request of the same stream, so its 1,000 entries behave like one cache of 1,000
-seeing all of it. Simulated at the end of the stream, the two held 1,806 distinct articles, 194 of them in
-both, but a request can only hit the half on its own instance. The shared cache, with the same total
-memory, served 6.4 more points of requests. It departed from exact LRU by 0.2–0.3 points: Redis
-approximates LRU by sampling, and its entry count moved around 2,000 (`DBSIZE` averaged 1,914–1,918 in the
-Python windows, which began before Redis had filled, and 2,000–2,002 in Node's). Whole-run hit and miss
-counts from the caches' own counters equalled the client's exactly in all 12 cached runs.
+seeing all of it. Simulated at the end of the stream, the two held 1,806 distinct articles, 194 of them
+in both, but a request can only hit the half on its own instance. The shared app cache, with the same
+total memory, served 6.4 more points of requests. It departed from exact LRU by 0.2–0.3 points, above it
+in Python though holding fewer entries and below it in Node, consistent with Redis approximating LRU by
+sampling and its entry count moving around 2,000 (`DBSIZE` averaged 1,914–1,918 in the Python windows,
+which began before Redis had filled, and 2,000–2,002 in Node's); cause not established. Whole-run hit and
+miss counts from the caches' own counters equalled the client's exactly in all 12 cached runs.
 
 **Two instances after a write.** Two Node instances (TTL 60 s) served the stream at 1,500 req/s for 135
 s, and k6 recorded which `updated_at` each served for the articles at popularity ranks 1, 3 and 10. At 70
@@ -218,13 +220,14 @@ TTLCache          1,331,456–1,346,808 KeyError, 42–44 RuntimeError          
 ```
 
 Unlocked, `LRUCache` lost entries while still counting itself full. `TTLCache` raised on 83–84% of all
-operations after its links broke. The cachetools documentation says it directly: "Please be aware that
-all these classes are not thread-safe", and access from several threads "must be properly
-synchronized" (section "Cache implementations"). The GIL did not prevent the races, consistent with it
-serialising the interpreter rather than a cache method's several steps. A plain `def` route in FastAPI
-runs in a thread pool, so such a cache needs a lock there. Node's `worker_threads` share memory only "by
-transferring `ArrayBuffer` instances or sharing `SharedArrayBuffer` instances" (Node documentation), so a
-worker holds its own cache, like another instance.
+operations, consistent with its internal links breaking (cause not established). The cachetools
+documentation says it directly: "Please be aware that all these classes are not thread-safe", and access
+from several threads "must be properly synchronized" (section "Cache implementations"). The GIL did not
+prevent the races, consistent with it serialising the interpreter rather than a cache method's several
+steps. A plain `def` route in FastAPI runs in a thread pool, so such a cache needs a lock there. Node's
+`worker_threads` share memory only "by transferring `ArrayBuffer` instances or sharing
+`SharedArrayBuffer` instances" (Node documentation), so a worker holds its own cache, like another
+instance.
 
 ### Find the bug
 
@@ -286,10 +289,10 @@ route does, leaves nothing to mutate.
 **In-process or Redis.** For in-process: a hit is the cheapest there is (0.12 ms in Node, against 0.56 ms
 through Redis), there is nothing to run, and a Redis outage cannot touch it. It gave the lowest mean in
 both runtimes here, despite the lower hit ratio. Against: N instances buy one instance's hit ratio for N
-times the memory; each goes stale on its own schedule, starts cold on every deploy, and must be reached
+times the memory; each falls behind on its own schedule, starts cold on every deploy, and must be reached
 one by one to remove an entry. For Redis: one copy, the combined size's hit ratio (6.4 points
 more here), one place to remove an entry, and it survives deploys. Against: every lookup pays a round
-trip, which here made Node slower than no cache at all, plus a server to run ([Redis
+trip, which at this hit ratio made Node slower than no cache at all, plus a server to run ([Redis
 fundamentals](redis-fundamentals.md)). Using both, a small in-process layer in front of Redis, trades
 between them; [The full cache hierarchy](cache-hierarchy.md) compares the layers.
 
@@ -298,27 +301,30 @@ varies fourfold; lru-cache's `maxSize` with `sizeCalculation`, and cachetools' `
 instead (not measured here).
 
 **A short TTL or a long one.** The TTL is the longest an instance serves an old version, and with several
-instances it is also how long they can disagree. A shorter TTL also means more misses. How much staleness
-is acceptable is a [staleness budget](cache-consistency.md); removing entries on change instead is
-[invalidation](cache-invalidation.md).
+instances it is also how long they can disagree. A shorter TTL also means more misses. How long an old
+version is acceptable is a [staleness budget](cache-consistency.md); removing entries on change instead
+is [invalidation](cache-invalidation.md).
 
 ### What would change the answer
 
 - **How many instances serve the same keys?** One: an in-process cache gets the hit ratio of a shared
   cache of its size, at the lowest cost per hit. Two or more behind a round-robin balancer: each gets only
-  its own size's ratio (6.4 points below a shared cache of the same total memory at two, here), so a
-  shared cache serves more requests from that memory.
+  its own size's ratio (6.4 points below a shared app cache of the same total memory at two, here), so
+  one cache the instances share serves more requests from that memory.
 - **Is a miss expensive against a network round trip?** Python's 3.4 ms render made either cache pay. A
-  cheap origin (Node's 0.9 ms) gained from the in-process cache and lost from Redis.
+  cheap origin (Node's 0.9 ms) gained from the in-process cache and, at this 0.57 hit ratio, lost from
+  Redis; at 0.75 in [Redis fundamentals](redis-fundamentals.md) Redis saved Node a tenth. Where it breaks
+  even depends on the hit ratio.
 - **May two users see different versions of an entry, for up to a TTL?** If not, an in-process cache
   needs a short TTL or invalidation that reaches every instance; if they may, a TTL alone will do.
 - **Do you deploy many times a day?** Then every deploy empties every in-process cache, and the database
   sees the miss rate of a cold start (1.3–1.6 times the steady one in the first second here); a shared
-  cache keeps its contents.
+  app cache keeps its contents. Deploying rarely, cold starts are rare too, and on a skewed stream like
+  this one over within seconds, so they need not decide it.
 - **Does the cache you need fit in every process's memory?** At 6.2–6.3 KB per entry here, 1,000
   entries cost about 6 MB per process, times instances and workers. If it fits, the in-process cache
   costs only that memory. If not, each instance hits like the smaller cache it can afford: prefer one
-  shared cache, or a small in-process layer in front of it.
+  shared app cache, or a small in-process layer in front of it.
 - **Do handlers run on threads (sync Python, thread pools)?** Then the cache needs a lock. On one event
   loop it needs none, but concurrent misses for a key still each load it.
 

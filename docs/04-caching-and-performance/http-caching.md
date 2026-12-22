@@ -78,10 +78,11 @@ one session per runtime: median [min–max]. No run dropped an iteration or fail
 run's p99 or in-flight count rose across its window. Rates are fractions of the saturation reference
 values (Python 440 req/s, Node 3,000 req/s: clean-run thresholds from one session, not ceilings).
 
-Both services gained `Cache-Control` per route, a strong `ETag` from the ID and `updated_at`,
-`Last-Modified`, and a `304` when the validator matches. Express's own `ETag` is off: Express 5.3.0 adds
-a weak one hashed from the body (`W/"11-…"`, observed), FastAPI none. Both answered 14,653 requests
-identically, `404`s, malformed dates and every `If-None-Match` form included. What changed:
+Both services gained `Cache-Control` per route, an `ETag` in strong form (no `W/`) from the ID and
+`updated_at`, `Last-Modified`, and a `304` when the validator matches. Express's own `ETag` is off:
+Express 5.3.0 adds a weak one hashed from the body (`W/"11-…"`, observed), FastAPI none. Both answered
+14,653 requests identically, `404`s, malformed dates and every `If-None-Match` form included. What
+changed:
 
 ```python
 ARTICLE_CC = os.environ.get("ARTICLE_CC", "public, max-age=60")
@@ -262,8 +263,8 @@ as `public` is served to everyone. `private` is always safe for the shared cache
 `Vary: Cookie` keeps per-user copies apart, at one variant per user: `private` with extra memory.
 
 **What to `Vary` on.** Vary on a header that truly selects the body (`Accept-Encoding`, `Accept`), with
-few values. A header with many values multiplies the keys: 20 values cost 25 points of hit ratio above.
-Normalising the header to a few classes before the cache keys on it is [cache key
+few values after normalisation. A header with many values multiplies the keys: 20 values cost 25 points
+of hit ratio above. Normalising the header to a few classes before the cache keys on it is [cache key
 design](cache-key-design.md).
 
 ### What would change the answer
@@ -280,8 +281,9 @@ design](cache-key-design.md).
 - **Is the cost in producing the body or in finding out whether it changed?** Body (rendering, as here):
   a `304` saves most of it. Lookup: a validator saves bytes but not the work; cache the answer in a
   layer that skips the lookup.
-- **How many values does the `Vary` header take?** Two or three (`Accept-Encoding`): little cost. Tens
-  or per-client (`User-Agent`, `Cookie`): the hit ratio falls with each; normalise first or do not vary.
+- **How many values does the `Vary` header take?** Two or three after normalisation (`Accept-Encoding`):
+  little cost. Tens or per-client (`User-Agent`, `Cookie`): the hit ratio falls with each; normalise
+  first or do not vary.
 - **Can a missing ID start to exist soon?** If IDs are created and requested at once, give `404` a
   lifetime of seconds; if a `404` is final (a deleted slug), it can live as long as a `200`.
 
@@ -319,6 +321,8 @@ Chrome and Varnish rows, with the versions named; RFC 9111, 9110 and 8246 wordin
   and any cap were not measured.
 - `immutable` on reload in Chrome or any other browser: only `fetch()` was run, not a reload.
 - Firefox and Safari; other shared caches' reading of `no-cache`, `private` and `s-maxage` (vendors: [CDN caching](cdn-caching.md)).
+- Whether, and into what, each cache normalises `Accept-Encoding` and `Accept` before keying on them:
+  not checked for Varnish 9.1.1, Chrome or any CDN. "Few values" above assumes it does.
 
 ## Sources
 
