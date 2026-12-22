@@ -191,7 +191,7 @@ changed it; at 9.0 s instance B read it for the first time, a Redis hit with 1 s
 lifetime B gave its in-process copy decided how long it stayed behind:
 
 ```python
-    if far is not None:  # far, pttl: one pipelined GET and PTTL of the key
+    if far is not None:  # far, pttl: GET and PTTL of the key in one MULTI/EXEC
         if pttl > 0:  # -1: no TTL, -2: expired meanwhile; serve it, keep no copy
             ttl = LOCAL_TTL if STACK_FILL == "full" else min(LOCAL_TTL, pttl / 1000)
             near[aid] = (far, ttl)  # near: TLRUCache, ttu=lambda _k, v, now: now + v[1]
@@ -199,7 +199,7 @@ lifetime B gave its in-process copy decided how long it stayed behind:
 ```
 
 ```typescript
-  if (far !== null) { // [far, pttl] = await cache.multi().get(key).pTTL(key).execAsPipelineTyped()
+  if (far !== null) { // [far, pttl] = await cache.multi().get(key).pTTL(key).execTyped()
     if (pttl > 0) { // -1: no TTL, -2: expired meanwhile; serve it, keep no copy
       const ttl = STACK_FILL === "full" ? LOCAL_TTL * 1000 : Math.min(LOCAL_TTL * 1000, pttl);
       near.set(id, far, { ttl }); // near: LRUCache, ttl per entry
@@ -208,6 +208,10 @@ lifetime B gave its in-process copy decided how long it stayed behind:
     return;
   }
 ```
+
+The two reads go in one `MULTI`/`EXEC`, not a plain pipeline, so the TTL belongs to the body read with
+it. In a pipeline another instance's refill could run between them, and an old body would take the new
+entry's full TTL ([Redis beyond caching](redis-beyond-caching.md)).
 
 With Redis's remaining TTL, both instances served the old version until 9.5 s after the write. With a
 full TTL, B served it until 18.5 s after: two TTLs stacked, less the half second before the write. All
