@@ -64,45 +64,48 @@ CPUs 4–7,12–15) does it all on the host's monotonic clock. It writes article
 
 **Staleness per pattern.** One instance A ran each of [Caching patterns](caching-patterns.md)' five,
 `ARTICLE_TTL=10`, refresh-ahead reloading in the last 20%; a second instance B, with no cache, showed the
-database. 40 writes 1.0–1.2 s apart, against two readers at 100 reads/s each (writes about 0.5% of reads).
+database. 40 writes 1.0–1.2 s apart (about 0.9 a second), against two readers at 100 reads/s each (writes
+about 0.9% of one reader's reads).
 Seconds, median / p99 / max:
 
 ```text
                     through Redis (A)                      the database (B)
                     Python              Node               Python             Node
-cache-aside         4.91 / 9.97 / 9.97  4.81 / 9.58 / 9.58  0                  0
-read-through        4.89 / 9.96 / 9.96  4.92 / 9.99 / 9.99  0                  0
-refresh-ahead       3.98 / 8.00 / 8.00  3.67 / 7.85 / 7.85  0                  0
+cache-aside         4.83 / 9.56 / 9.56  4.81 / 9.58 / 9.58  0                  0
+read-through        4.70 / 9.99 / 9.99  4.81 / 9.58 / 9.58  0                  0
+refresh-ahead       3.69 / 7.99 / 7.99  3.68 / 7.85 / 7.85  0                  0
 write-through       0                   0                   0                  0
-write-behind        0                   0                   0 / 0.94 / 0.94    0 / 0.87 / 0.87
+write-behind        0                   0                   0 / 0.93 / 0.93    0 / 0.95 / 0.95
 ```
 
 A plain write leaves readers of the cache behind by up to one TTL, by half of it at the median, since a
 write lands anywhere in an entry's life. Refresh-ahead cut the maximum to the 8 s at which a polled entry
 reloads. Write-through and write-behind showed nothing old through the cache, but write-behind's database
-was up to 0.94 s behind (21 and 22 of 40 writes at 0: the worker applies at once when it is waiting on
+was up to 0.95 s behind (27 and 24 of 40 writes at 0: the worker applies at once when it is waiting on
 the stream, up to its 1 s sleep otherwise), so a report or a service that reads the database directly
-sees the lag. The largest gap between one reader's requests was 14 ms in Python and 52 ms in Node, where
+sees the lag. The largest gap between one reader's requests was 14 ms in Python and 31 ms in Node, where
 some responses took that long; cause not established. 0 here means below the resolution, and
 [Invalidation strategies](cache-invalidation.md) shows forced races in which a write-invalidated cache
 stays behind for a whole TTL.
 
 **Read-your-own-writes, across instances.** Two instances, each with an in-process layer (TTL 10 s, no
 invalidation reaching the other). The writer sends each `PUT` to A and then reads once; reader r0 polls B
-and reader alt0 alternates A and B, every 10 ms. 30 writes:
+and reader alt0 alternates A and B, every 10 ms. 30 writes, about 0.9 a second (0.9% of a reader's reads):
 
 ```text
 the writer's next read            own read old    r0 through B, s (median / p99 / max)    alt0 went back
                                   Python  Node    Python              Node                Python  Node
 through B, no fix                 30/30   30/30   4.87 / 9.49 / 9.49  4.92 / 9.56 / 9.56  30/30   30/30
 through B, X-Read-Through: 1      0/30    0/30    0 / 0 / 0           0 / 0 / 0           0/30    0/30
-through B, X-Min-Version token    0/30    0/30    0 / 0.003 / 0.003   0 / 0.001 / 0.001   0/30    0/30
+through B, X-Min-Version token    0/30    0/30    below 10 ms (*)     below 10 ms (*)     0/30    0/30
 routed to A, its own instance     0/30    0/30    4.82 / 9.39 / 9.39  4.90 / 9.52 / 9.52  30/30   30/30
 ```
 
 The writer read its own old title through B after every write: its `PUT` had gone to A, and B's copy
 lived out its TTL. All three fixes gave 0 of 30. Two of them also changed what everyone else saw: the
-writer's reread through B refilled B's copy, so r0 was current within 3 ms. Routing the writer helped
+writer's reread through B refilled B's copy, so r0 was current within the 10 ms resolution. (*) With the
+token, 6 of 30 writes (Python) and 3 of 30 (Node) had one old read through B sent just after the response,
+before the writer's reread had refilled it; the rest had none. Routing the writer helped
 only the writer; r0 stayed as far behind as with no fix. The largest gap between one reader's requests
 was 13 ms in Python and 33 ms in Node.
 
@@ -143,15 +146,17 @@ above and from [Invalidation strategies](cache-invalidation.md)' forced race (TT
 
 ```text
 kind            an old version costs           budget   measured                                verdict
-title           last minute's headline         60       cache-aside, TTL 10: max 9.97           within
+title           last minute's headline         60       cache-aside, TTL 10: max 9.58           within
 view count      nothing, it is approximate     300      any pattern above                       within
-price, shown    a quote checkout must correct  1        cache-aside, TTL 10: max 9.97           over
-                                                        write-invalidate: max 0; forced, 5.19   over
-                                                        versioned values: max 0; forced, 0      within
+price, shown    a quote checkout must correct  1        cache-aside, TTL 10: max 9.58           over
+                                                        write-invalidate: max 0; forced, 5.21   over
+                                                        versioned values: forced, 0             within
 price, charged  the wrong amount               0        -                                       read the store
 ```
 
-Write-invalidate looks within a 1 s budget until its race is forced. The charged price is not a caching
+Write-invalidate looks within a 1 s budget until its race is forced (maximum 5.20 s in Python, 5.21 s in
+Node). Versioned values were run only in the forced race, and hold only while versions order commits
+(see the Find the bug's answer). The charged price is not a caching
 decision: the step that commits money reads the store, or checks a version, whatever the page showed.
 
 ### Find the bug
@@ -206,30 +211,44 @@ the two Node pairs that escaped straddled a second boundary. Fix: give every wri
 keep it with the copy, and compare numbers:
 
 ```typescript
+interface Row {
+  id: string;
+  version: string; // (extract(epoch FROM updated_at) * 1000000)::bigint, int8 as a string
+}
+const MIN_VERSION = /^[0-9]{1,18}$/;
+
 const local = new LRUCache<string, [string, bigint]>({ max: 1000, ttl: 10_000, updateAgeOnGet: false, allowStale: false }); // body, version
 
 export function answerWrite(res: express.Response, row: Row): void {
   res.status(204).set("X-Version", row.version).end(); // (extract(epoch FROM updated_at) * 1000000)::bigint
 }
 
-export function currentEnough(cached: [string, bigint], minVersion: string | undefined): boolean {
+function currentEnough(cached: [string, bigint], minVersion: string | undefined): boolean {
   if (minVersion === undefined) return true;
   return MIN_VERSION.test(minVersion) && cached[1] >= BigInt(minVersion);
 }
+
+// ... in getArticle, a hit sends the body and a miss stores it with its version:
+    res.set("X-Cache", "HIT").type("json").end(cached[0]);
+  local.set(k, [loaded[0], BigInt(loaded[1].version)]);
 ```
 
-The read path stores `[body, version]` on a miss. Same forcing: 0 of 20 in each runtime, with 17 (Python)
-and 18 (Node) of the 20 pairs inside one second. Microseconds can still tie, as `now()` is the transaction's start
-time; a counter column incremented by every `UPDATE` cannot. The snippets are type-checked extracts; the
-service that ran keeps both checks behind a switch (`TOKEN=seconds` or `us`) and stores the version with
-every copy.
+These replace `Article`, `Row`, `local`, `answerWrite`, `currentEnough` and the two lines of `getArticle`
+above; the result type-checks. Same forcing: 0 of 20 in each runtime, with 17 (Python) and 18 (Node) of
+the 20 pairs inside one second. Microseconds are still not safe. `updated_at = now()` is the
+transaction's start time, so a transaction that began first but waited for the row lock of a later one
+commits last with the smaller version, and the token then passes the earlier commit's copy as current
+(not run: every run here had one writer). A counter column the `UPDATE` increments (`version = version +
+1`) orders commits on the row by construction. Both snippets are rewritten from the service that ran
+(`server.ts`), which keeps both checks behind a switch (`TOKEN=seconds` or `us`) and stores
+`[body, version]` with every copy in either mode.
 
 </details>
 
 ## Tradeoffs & when it's wrong
 
 **A TTL as the budget, or invalidation.** For the TTL: if the budget is at least the TTL, the TTL meets it
-by construction, with no code and nothing to fail (9.97 s at most with a 10 s TTL, here). Against: the
+by construction, with no code and nothing to fail (9.99 s at most with a 10 s TTL in any pattern here). Against: the
 whole lag is paid on every write, and a tighter budget means a shorter TTL for all data and a lower hit
 ratio. For invalidation: the typical lag drops below the probe's resolution. Against: its tail is set by
 failures, not by the TTL alone; forced races and a lost message kept the old version for a whole TTL in
@@ -264,8 +283,9 @@ network round trip per read ([In-process caching](in-process-caching.md)).
   cannot, so the decision reads the store or checks a version, whatever the display shows.
 - **Is the budget shorter than the TTL?** If not, the TTL alone meets it; if so, invalidation plus its
   failure cases (versioned values, a TTL under each entry) must be measured against the budget.
-- **Is the version you compare unique per write?** If two writes can share it (second resolution here),
-  the token passes an old copy; a microsecond or a counter column does not.
+- **Does the version you compare order commits?** If two writes can share it (second resolution here),
+  or a transaction's start time can be older than a commit before it (`now()` under a lock wait), the
+  token passes an old copy; a counter column the write increments does not.
 
 ## Failure modes & operational cost
 
@@ -276,7 +296,7 @@ network round trip per read ([In-process caching](in-process-caching.md)).
 - **Time going backwards for a reader** across instances: 30 of 30 writes, 1,703 old reads after a new
   one in one Python run.
 - **Hidden lag behind the cache:** write-behind kept the cache current while the database lagged up to
-  0.94 s, so a report or a second service reading the database saw older data than the users.
+  0.95 s, so a report or a second service reading the database saw older data than the users.
 - **A token with too little resolution** passes old copies silently (the Find the bug).
 - **Cost:** a version per entry and on every write response; a header or cookie on the client; for
   routing, a balancer that can pin. Measuring staleness needs a probe of its own, as here: no cache
@@ -292,6 +312,8 @@ Checked here: every snippet and number above (mypy 2.5.0 and TypeScript 7.1.2, s
   across services; [Phase 6 — Consistency models](../06-async-and-distributed/consistency-models.md).
 - A version token through HTTP layers: an `ETag` compared against the token, or `Cache-Control:
   no-cache` for the writer's next request ([HTTP caching](http-caching.md)); not run.
+- A lock wait inverting `now()`-based versions (described in the Find the bug's answer) was not forced;
+  every run had one writer.
 - Clock-based versions across database primaries or regions, where `now()` on two machines does not
   order commits; replica lag is [Phase 10 — Read replicas](../10-scaling/read-replicas.md).
 - Budgets in a service-level objective (the share of reads within budget, alerting on it) belong to
@@ -301,3 +323,4 @@ Checked here: every snippet and number above (mypy 2.5.0 and TypeScript 7.1.2, s
 
 - Terry, Demers, Petersen, Spreitzer, Theimer and Welch, ["Session Guarantees for Weakly Consistent Replicated Data"](https://www.cs.cornell.edu/courses/cs734/2000FA/cached%20papers/SessionGuaranteesPDIS_1.html), Xerox PARC, 1994: the introduction and the definitions of the Read Your Writes and Monotonic Reads guarantees (read 2026-12-22)
 - Nishtala et al., ["Scaling Memcache at Facebook"](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf), NSDI 2013, §4.1: a web server sending invalidations to its own cluster "to provide read-after-write semantics for a single user request" (read 2026-12-22)
+- [RFC 9111, HTTP Caching](https://www.rfc-editor.org/rfc/rfc9111), §4.2 (fresh and stale responses), against which this topic's "staleness" is defined (read 2026-12-22)
