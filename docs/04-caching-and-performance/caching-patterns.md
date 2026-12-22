@@ -45,12 +45,22 @@ cache", where the web server fills it on a miss and, on a write, "sends a delete
 
 ## Smallest example
 
-Setup: the [reference workload](load-testing.md#the-reference-workload), Redis 8.12.2 (persistence off,
-256 MB, `allkeys-lru`, TTL 60 s unless stated) with [Redis fundamentals](redis-fundamentals.md)' clients
-(redis-py 8.2.1, CPython 3.14.8; node-redis 6.4.0, Node 24.24.0). Both services gained `PUT
-/articles/{id}` with `{"title": "..."}`: one statement sets `title` and `updated_at = now()`, then `204`;
-a bad ID `404`, a bad title (1–200 code points) `422`. Writes replay a second Zipf stream (seed 17,
-article 26568 at 8.41%). `PATTERN` selects the pattern; keys come from [`article_key`](cache-key-design.md).
+**Setup.** The [reference workload](load-testing.md#the-reference-workload) on an AMD Ryzen 7 5800X (16
+logical CPUs). One instance of each service on host CPUs 0,1,8,9: CPython 3.14.8 with FastAPI 0.168.3,
+Node 24.24.0 with Express 5.3.0. PostgreSQL 18.7 and Redis 8.12.2 (`redis:8.12.2`, persistence off, 256
+MB, `allkeys-lru`, TTL 60 s unless stated) run in the Docker Desktop VM, reached with [Redis
+fundamentals](redis-fundamentals.md)' clients (redis-py 8.2.1, node-redis 6.4.0); k6 v2.4.0 on CPUs
+4–7,12–15. Both services gained `PUT /articles/{id}` with `{"title": "..."}`: one statement sets `title`
+and `updated_at = now()`, then `204`; a bad ID `404`, a bad title (1–200 code points) `422`. Writes
+replay a second Zipf stream (seed 17, article 26568 at 8.41%). `PATTERN` selects the pattern; keys come
+from [`article_key`](cache-key-design.md).
+
+**Load.** Open model at half the saturation values (Python 440 req/s, Node 3,000 req/s: clean-run
+thresholds from one session, not ceilings). Each run: 10 s warm-up, then a 30 s measured window, from an
+empty cache; three runs per arm, interleaved, in one session per comparison. A Python read-only run
+measures 6,600–6,601 requests and a Node one 45,000–45,001; with writes, 6,000–6,001 `GET`s and 600–601
+`PUT`s (Python) or 40,498–40,501 and 4,050–4,051 (Node). Percentiles are nearest-rank over the window;
+tables give median [min–max].
 
 **Read-through.** The handler calls `articles.get(aid)`; only this object touches the database:
 
@@ -146,15 +156,15 @@ unacknowledged entries (ID `0`, then `>`), the fix in [Redis beyond caching](red
 REFRESH_FRACTION * TTL * 1000` and this instance has no reload of the key in flight, it starts one in the
 background (`load`, `SET ... EX`, errors swallowed) and answers the hit at once.
 
-**Same behaviour in both runtimes.** 428 requests (reads, 35 writes and the reads after them, `404`s,
-18 malformed bodies, alias spellings) gave identical status, body and `X-Cache` in Python and Node for
-every pattern, with Redis up and stopped. Stopped, only write-behind refused writes (`503` to all 35, and
-to one for an unknown ID). Up, 12 reads after writes returned the old title under cache-aside,
-read-through and refresh-ahead; none under write-through.
+**Same behaviour in both runtimes.** 428 requests (reads, 35 writes and the reads after them, `404`s, 18
+malformed bodies, alias spellings) gave identical status, body and `X-Cache` in Python and Node for every
+pattern, with Redis up and stopped. Stopped, only write-behind refused writes (`503` to all 35, and to
+one for an unknown ID). Up, 12 of the 36 reads that follow a write returned the old title under
+cache-aside, read-through and refresh-ahead; none did under write-through or write-behind, or with no
+cache.
 
-**Read-through against cache-aside.** Reads only, at 50% of each runtime's saturation reference value
-(Python 440, Node 3,000 req/s), from an empty cache. Three interleaved runs per arm, none dropping or
-failing a request. Milliseconds, median [min–max]; hit ratio by the client, equal to Redis's counts:
+**Read-through against cache-aside.** Reads only, at the rates above; no run dropped or failed a
+request. Milliseconds; hit ratio by the client, equal to Redis's counts:
 
 ```text
                       p50               p99               mean              hit ratio  service CPU (s/s)
@@ -164,13 +174,14 @@ Node 1,500/s  aside   0.61 [0.61–0.62]  2.67 [2.60–2.73]  0.94 [0.93–0.94]
        read-through   0.62 [0.61–0.62]  2.59 [2.57–2.59]  0.93 [0.93–0.93]  0.7511     0.282 [0.281–0.285]
 ```
 
-Same requests, same Redis commands: p50, mean and hit ratio did not differ. Python's p99, and Node's p99
-and CPU, did by 2–7% in opposite directions; the cause was not established.
+Same requests, same Redis commands: p50, mean and hit ratio did not differ. p99 differed by 2–3% in
+opposite directions (Python's higher under read-through, Node's lower), and so did service CPU (Python
+0.278 against 0.281, Node 0.303 against 0.282); the cause was not established.
 
-**Write latency.** Reads at 10 times the write rate, each from its stream, at 50% of saturation; restore,
-flush and checksum before each run; the worker on the service's CPUs. Writes had their own 10 virtual
-users (sharing the readers' 100, 4–8 Python `PUT`s per run failed with a reset). One round per runtime
-dropped iterations and was replaced by a fourth. Milliseconds:
+**Write latency.** Reads at 10 times the write rate, each from its stream; restore, flush and checksum
+before each run; the worker on the service's CPUs. Writes had their own 10 virtual users (sharing the
+readers' 100, 4–8 Python `PUT`s per run failed with a reset). One round per runtime dropped iterations
+and was replaced by a fourth. Milliseconds:
 
 ```text
                          PUT p50           PUT p99            PUT mean          GET p99           hit ratio  service CPU
@@ -182,10 +193,12 @@ Node 1,350+135/s plain   1.27 [1.24–1.29]  2.86 [2.38–2.93]   1.36 [1.30–1
           write-behind   1.38 [1.35–1.40]  3.68 [3.66–4.01]   1.58 [1.54–1.61]  3.27 [2.86–3.28]  0.7502     0.322 [0.321–0.337]
 ```
 
-Write-through made the median write 1.8 to 2 times slower and raised the hit ratio by under a point:
-only rewritten entries gain. Write-behind had the lowest Python median, not the lowest p99: a write whose entry is
-missing loads it first. Its worker (0.003 and 0.013 CPU s/s) applied 802 queued writes as 741–742
-updates (Python) and 5,400 as 4,259–4,270 (Node): more writes per interval, more repeats to merge.
+Write-through made the median write 1.8 to 2 times slower and raised the hit ratio by under a point: only
+rewritten entries gain. Write-behind had the lowest Python median, not the lowest p99. One candidate is a
+write whose entry is missing, which loads it before the `MULTI`; every write answered `X-Cache: QUEUED`,
+so hit and miss writes were not split and this is not established. Its worker (0.003 and 0.013 CPU s/s)
+applied 802 queued writes as 741–742 updates (Python) and 5,400 as 4,262–4,270 (Node): more writes per
+interval, more repeats to merge.
 
 **Write-behind loses what is queued.** 50 writes/s for 30 s; at 15 s the worker (`kill -9`) or the
 Redis container (`SIGKILL`, persistence off) was killed and replaced 5 s later. A write is lost when its
@@ -204,20 +217,24 @@ The worker's death cost nothing: the queue waited in Redis. Redis's death cost e
 not yet applied, about the last half-second; the refused ones were not lost, since their clients knew.
 
 **Refresh-ahead against expiry.** Reads only, TTL 10 s so that entries expire inside a run,
-`REFRESH_FRACTION` 0.2 (a hit with 2 s or less left reloads). Same rates and protocol as above:
+`REFRESH_FRACTION` 0.2 (a hit with 2 s or less left reloads), at the rates and protocol under **Load**.
+In Node the first run after the services started dropped 4 warm-up iterations, and 6 in a whole rerun;
+the Node rows are a third session in which each service first took one discarded pre-warm run:
 
 ```text
                        hit ratio  p50 ms            p99 ms            service CPU (s/s)    misses + reloads, whole run
-Python 220/s  expiry   0.4769     3.14 [3.13–3.14]  6.53 [5.61–6.58]  0.332 [0.325–0.333]  4,665 + 0
+Python 220/s  expiry   0.4769     3.14 [3.13–3.14]  6.53 [5.61–6.58]  0.332 [0.325–0.333]  4,666 + 0
        refresh-ahead   0.5036     2.92 [2.73–2.94]  7.27 [6.48–7.29]  0.371 [0.361–0.374]  4,490 + 320
-Node 1,500/s  expiry   0.6345     0.71 [0.68–0.74]  3.11 [2.90–3.35]  0.365 [0.334–0.371]  22,342 + 0
-       refresh-ahead   0.6609     0.70 [0.70–0.71]  3.12 [3.11–3.21]  0.389 [0.382–0.398]  21,156 + 2,180
+Node 1,500/s  expiry   0.6345     0.72 [0.70–0.73]  3.16 [2.89–3.23]  0.334 [0.334–0.339]  22,341 + 0
+       refresh-ahead   0.6609     0.71 [0.71–0.83]  3.12 [3.02–3.89]  0.372 [0.361–0.402]  21,155 + 2,180
 ```
 
-The miss ratio fell by 2.7 and 2.6 points. A 40 s Python run reads 3,885 articles for the first time,
-so only 780 of its 4,665 misses were re-reads after expiry; refresh-ahead removed 175 of them (Node:
-1,186 of 5,249), those read in their last 2 s. Reloads outnumbered the misses saved, so the database did
-3.1% and 4.4% more reads. Redis counted twice the client's hits and misses, as `PTTL` is a lookup too.
+The miss ratio fell by 2.7 and 2.6 points. A 40 s Python run reads 3,885 articles for the first time, so
+only 781 of its 4,666 misses were re-reads after expiry; refresh-ahead removed 176 of them (Node: 1,186
+of 5,248), those read in their last 2 s. Reloads outnumbered the misses saved, so the database did 3.1%
+and 4.4% more reads. Redis counted twice the client's hits and misses, as `PTTL` is a lookup too.
+Python's median fell (3.14 → 2.92 ms) and Node's latency stayed within the spread; CPU rose 11–12% in
+both.
 
 ### Find the bug
 
@@ -271,24 +288,25 @@ Same forcing: 0 of 10 in each runtime. One consumer per partition of articles al
 
 ## Tradeoffs & when it's wrong
 
-**Cache-aside or read-through.** For cache-aside: each call site sees the cache and decides key, TTL
-and what to do when Redis fails, with nothing to learn beyond the client. Against: those lines repeat at
+**Cache-aside or read-through.** For cache-aside: each call site sees the cache and decides key, TTL and
+what to do when Redis fails, with nothing to learn beyond the client. Against: those lines repeat at
 every call site, each copy a place to get the key or failure path wrong ([Redis
-fundamentals](redis-fundamentals.md)' Find the bug was one). For read-through: one object owns all of
-it, callers cannot mis-key, and a [stampede](cache-stampede.md) guard goes in once. Against: every read
-depends on that object and its one-key-one-value loader. No latency difference was measured.
+fundamentals](redis-fundamentals.md)' Find the bug was one). For read-through: one object owns all of it,
+callers cannot mis-key, and a [stampede](cache-stampede.md) guard goes in once. Against: every read
+depends on that object and its one-key-one-value loader. Median latency did not differ; p99 and CPU
+differed by a few percent, in opposite directions per runtime.
 
 **Plain write, write-through or write-behind.** A plain write costs only the database; readers get the
 old version until the entry expires. Write-through renders and sets in the request (median write 2.78 →
 5.52 ms in Python, 1.27 → 2.26 in Node) and readers get the new version from the response on; a failed
 `SET` leaves the old one for a TTL, and concurrent writes can set the cache out of commit order
 ([Invalidation strategies](cache-invalidation.md)). Write-behind skips the database when the entry is
-cached (1.88 against 2.78 ms in Python; 1.38 against 1.27 in Node, where the update is cheap), merges
-repeated writes (5,400 into about 4,265 in Node) and absorbs bursts the database could not. Against:
-the database lags by an interval, a lost Redis loses acknowledged writes (17–34 here), writes are
-refused while it is down, and ordering needs the Find the bug's guard. Making a write durable before
-acknowledging it and publishing it from the transaction is the opposite design: [Phase 6 — The
-transactional outbox](../06-async-and-distributed/transactional-outbox.md).
+cached (1.88 against 2.78 ms in Python; 1.38 against 1.27 in Node, why not established), merges repeated
+writes (5,400 into about 4,266 in Node) and absorbs bursts the database could not. Against: the database
+lags by an interval, a lost Redis loses acknowledged writes (17–34 here), writes are refused while it is
+down, and ordering needs the Find the bug's guard. Making a write durable before acknowledging it and
+publishing it from the transaction is the opposite design: [Phase 6 — The transactional
+outbox](../06-async-and-distributed/transactional-outbox.md).
 
 **Refresh-ahead or plain expiry.** For refresh-ahead: entries read often stop expiring under their
 readers (22–23% of expiry misses removed here). Against: it reloads entries nobody reads again (2,180

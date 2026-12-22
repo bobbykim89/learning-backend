@@ -56,9 +56,9 @@ with SHA1) is a better idea"; the maximum key size is 512 MB.
 
 Setup as in [Caching patterns](caching-patterns.md): the [reference
 workload](load-testing.md#the-reference-workload) plus its `PUT /articles/{id}`, Redis 8.12.2
-(`redis:8.12.2`, persistence off), redis-py 8.2.1 on CPython 3.14.8, node-redis 6.4.0 on Node 24.24.0,
-AMD Ryzen 7 5800X. Switches select the faulty keys below, the same in both services; every result was
-identical in Python and Node unless stated.
+(`redis:8.12.2`, persistence off, in the Docker Desktop VM), redis-py 8.2.1 on CPython 3.14.8, node-redis
+6.4.0 on Node 24.24.0, AMD Ryzen 7 5800X (16 logical CPUs). Switches select the faulty keys below, the
+same in both services; every result was identical in Python and Node unless stated.
 
 **The canonical ID.** Both services answer `/articles/26568`, `/articles/026568` and
 `/articles/%32%36%35%36%38` with article 26568. With the key cut from the URL's last path segment, as a
@@ -158,9 +158,11 @@ async function deleteNamespace(cache: Client, pattern: string): Promise<number> 
 ```
 
 Three runs from a synchronous Python client: 200 `SCAN` calls walked all 200,000 keys to find the
-100,000, in 0.47–0.53 s, using 0.14–0.17 s of Redis CPU, and freed 108 MB. A second client reading a key
-every 2 ms meanwhile saw at most 1.5–2.3 ms, against 3.0–3.2 ms in the second before: no stall. Both
-snippets deleted 2,500 of 5,000 keys in a smaller check. The cost grows with every key in the database,
+100,000, in 0.47–0.53 s, using 0.14–0.17 s of Redis CPU, and freed 108 MB. A second client reading one
+key every 2.5 ms (median interval) saw at most 1.54, 2.29 and 2.11 ms during the walk, against 0.55, 1.60
+and 0.72 ms in the second before (its first request, which opens the connection, left out): the walk
+raised the worst read to about 2 ms, with no multi-millisecond stall. Both snippets deleted 2,500 of
+5,000 keys in a smaller check. The cost grows with every key in the database,
 not only the namespace's, because `SCAN` visits them all.
 
 The versioned key replaces that walk with one command:
@@ -179,12 +181,15 @@ async function versionedKey(cache: Client, articleId: bigint): Promise<string> {
 ```
 
 `INCR blog:article:gen` (0.46–0.50 ms) put all 100,000 keys out of `versioned_key`'s reach at once.
-Nothing was freed: in three runs `used_memory` stayed at 112.8 MB for 27 s, and the old generation
-went between 28 and 30 s after it was written, when its 30 s TTL ran out. Without a TTL it would stay
+Nothing was freed: in three runs `used_memory` stayed at 112.8 MB for 27 s after the `INCR`, which ran
+once the fill had finished and memory had settled, and the old generation was gone 28 to 30 s after it,
+as each key's 30 s TTL, counted from its own write, ran out. Without a TTL it would stay
 until eviction made room ([Redis fundamentals](redis-fundamentals.md)). Every read now costs two round
 trips: one `GET` took a median 0.32 ms [0.32–0.32], the counter and then the key 0.64 ms [0.63–0.64]
 (10,000 each, three runs). Keeping the counter in the process for a second saves the trip and lets
-that process miss a bump for up to a second.
+that process miss a bump for up to a second. Even without that, the counter and the value are two
+reads: one that fetched the counter just before an `INCR` still reads the old generation's entry, once.
+A Redis Function or script that reads both in one call would close that gap; none was run here.
 
 **A GraphQL response.** One URL answers every query, so a response cache keys on what the request
 carries: the query normalised (whitespace and field order cannot split it, which needs a parser, not
@@ -195,8 +200,8 @@ production](../05-api-design/graphql-in-production.md); none of it was run here.
 
 ### Find the bug
 
-A Node route of the same service. `ID`, `MAX_BIGINT` and `getAside` (Part B's read path: `GET`, and on a
-miss, load and `SET` with the TTL) are as in the service; `BODY_VERSION` is 1.
+A Node route of the same service. `ID` is `/^[0-9]{1,19}$/`, `MAX_BIGINT` is 2^63 − 1, `getAside` is
+Part B's read path (`GET`; on a miss, load and `SET` with the TTL), and `BODY_VERSION` is 1.
 
 ```typescript
 function cacheKey(raw: string): string {
@@ -215,12 +220,14 @@ app.get("/articles/:id", async (req, res) => {
 `Number` turns the ID into a double, which holds every integer only up to 2^53 − 1
 (`Number.MAX_SAFE_INTEGER`, 9,007,199,254,740,991). Above it, neighbouring IDs round to one value:
 `Number("9007199254740993")` is 9007199254740992, and both articles share the key
-`blog:article:9007199254740992:v1`. Both are valid `bigint` IDs, which the route accepts. With two such
-rows added, 1,000 requests alternating between them returned the other article's body to 500: every
-request for the second one after the first had filled the key. The Python service, with the same key
-cut from `int`, gave 0 of 1,000. Fix: build the key from the `bigint`, `articleKey(BigInt(raw))` above;
-0 of 1,000. The same rounding reaches the body: the service renders `id` through `Number`, so both
-rows came back with `"id":9007199254740992` even with the right key (Open questions).
+`blog:article:9007199254740992:v1`. Both are valid `bigint` IDs, which `^[0-9]{1,19}$` and the range
+check accept. With two such rows added and the service's key built this way (its `KEY_FROM=number`
+switch; the route above is that code path written out), 1,000 requests alternating between them returned
+the other article's body to 500: every request for the second one after the first had filled the key. The
+Python service, with the same key cut from `int`, gave 0 of 1,000. Fix: build the key from the `bigint`,
+`articleKey(BigInt(raw))` above; 0 of 1,000. The same rounding reaches the body: the service renders `id`
+through `Number`, so both rows came back with `"id":9007199254740992` even with the right key (Open
+questions).
 
 </details>
 
@@ -245,7 +252,7 @@ variable tail.
 
 **A finer key or a coarser one.** Each dimension in the key (format, locale, user) makes every response
 correct for its readers and divides the hit ratio by the number of values it takes: a per-user key
-turns a shared cache into one private cache per user. Leaving a dimension out raises the hit ratio and
+turns a shared app cache into one private cache per user. Leaving a dimension out raises the hit ratio and
 serves some readers someone else's response.
 
 ### What would change the answer
@@ -261,7 +268,8 @@ serves some readers someone else's response.
 - **Must memory come back as soon as the data is dropped?** If so, delete; a version bump frees nothing
   until TTL or eviction. If memory has headroom for two generations, the bump is simpler.
 - **Can IDs exceed 2^53, or arrive in more than one spelling?** If so, build the key from a parsed
-  integer of the right width (`int`, `bigint`), never from the URL's text or from `Number`.
+  integer of the right width (`int`, `bigint`), never from the URL's text or from `Number`; if IDs stay
+  below 2^53 and have one spelling, any parse gives the same key and the choice does not matter.
 - **Are values small?** Under about 200 bytes, key length is most of each entry: keep keys short or hash
   the long part; with kilobyte bodies, length barely matters.
 
