@@ -87,6 +87,10 @@ Start here when you are facing a decision rather than studying a topic. Each ent
 - **Which Redis eviction policy and memory limit?** — [Redis fundamentals](04-caching-and-performance/redis-fundamentals.md), [Cache theory](04-caching-and-performance/cache-theory.md)
 - **Redis for more than caching: counters, leaderboards, streams?** — [Redis beyond caching](04-caching-and-performance/redis-beyond-caching.md), [Key-value, wide-column, time-series, graph databases](02-data/beyond-relational/datastore-families.md), [Broker landscape](06-async-and-distributed/broker-landscape.md)
 - **Precompute, or compute on read?** — [Precomputation](04-caching-and-performance/precomputation.md), [Relational modeling and normalization](02-data/relational-fundamentals/relational-modeling.md), [CQRS](06-async-and-distributed/cqrs.md)
+- **Cache-aside, read-through, write-through or write-behind?** — [Caching patterns](04-caching-and-performance/caching-patterns.md), [Cache consistency](04-caching-and-performance/cache-consistency.md)
+- **TTL, event-driven invalidation, or versioned keys?** — [Invalidation strategies](04-caching-and-performance/cache-invalidation.md), [Cache key design](04-caching-and-performance/cache-key-design.md)
+- **How stale may this data be, and must a user see their own write?** — [Cache consistency](04-caching-and-performance/cache-consistency.md), [Invalidation strategies](04-caching-and-performance/cache-invalidation.md), [Consistency models](06-async-and-distributed/consistency-models.md)
+- **What happens when a hot key expires under load?** — [Cache stampede](04-caching-and-performance/cache-stampede.md), [Cache failure patterns](04-caching-and-performance/cache-failure-patterns.md)
 
 ## Concurrency and runtimes
 
