@@ -53,7 +53,7 @@ count of `X-Cache` over the window, then Redis's `keyspace_hits` / (hits + misse
 from 0.5 s samples; over each whole run the two counts were equal in every run.
 
 **A low hit ratio.** The reference stream is Zipf (s = 1.0). A second stream of the same length,
-1,000,000 IDs drawn uniformly from 1–100,000 by Python's `Random(23).randint`, has almost no reuse
+1,000,000 IDs drawn uniformly from 1–100,000 by Python's `Random(23).randint`, has far less reuse
 inside a 40 s run: 5.35% of the window's reads at 220 req/s and 30.80% at 1,500 req/s repeat an earlier
 ID, against 59.50% and 75.11% for the Zipf stream. Reads only; milliseconds:
 
@@ -76,10 +76,10 @@ misses 1.88–2.04 ms, against 0.99–1.01 ms with no cache. With a 30% hit rati
 miss: the cache made p50 1.8 times worse and the mean 1.6 times worse, and cost the service 14% more
 CPU. With 75% hits it cut p50 to 0.63 ms and CPU by 31%, yet the mean fell only from 1.06 to 0.97 ms
 and p99 rose from 2.45 to 2.96 ms: each miss paid about 0.9 ms more than an uncached read, and each hit
-saved about 0.4. In Python a hit cost about a quarter of an uncached read (hits 0.75–0.81 ms p50,
-misses 4.17–4.40, uncached 3.24–3.35). At a 5% hit ratio its p50 was 1.3 times worse and its CPU 10%
-higher; at 60% p50 fell to 0.88 ms, the mean by a third and CPU by 43%, and p99
-did not differ (the spreads overlap). The first Python session (19:21–19:30) was replaced whole by this
+saved about 0.4. In Python a hit cost about a quarter of an uncached read (per-run class p50s: hits
+0.75–0.81 ms, misses 4.17–4.40; the uncached arms' medians 3.24 and 3.35 ms). At a 5% hit ratio its
+p50 was 1.3 times worse and its CPU 10% higher; at 60% p50 fell to 0.88 ms, the mean by a third and CPU
+by 43%, and p99 did not differ (the spreads overlap). The first Python session (19:21–19:30) was replaced whole by this
 one: one of its runs dropped 34 iterations as its in-flight requests climbed, cause not established.
 During this one a process from another workload used about one CPU throughout; every run passed the
 generator checks.
@@ -153,18 +153,29 @@ Node 1,500/s, 2026-12-22 20:44–20:54 (load average 2.7–8.6)
 ```
 
 In Python the window's misses rose from 2,673 with no writes to 2,856, 3,247 and 3,830: 0.55, 0.43 and
-0.35 extra misses per write: fewer than one, because a write to an absent entry, or to one written
-again before its next read, adds no miss of its own. The median moved first: at 20% writes 51% of reads
+0.35 extra misses per write. Replaying the same two streams at their scheduled times through an ideal
+cache (no expiry or eviction, fill at once, delete on write) gave 2,856, 3,246 and 3,832 window misses;
+in that replay, 125, 661 and 1,908 of the 330, 1,320 and 3,300 writes found no entry, and 36, 198 and
+636 deleted one that was written again before its next read; only the other 169, 461 and 756 deleted
+an entry that was read again. The service's own deletes were not counted. The median moved first: at 20% writes 51% of reads
 still hit, so the median fell where the slowest hits meet the fastest misses (98% of hits and 2–19
 misses at or below it), not at a hit's 0.82 ms; at 50% it was a miss. A miss also cost more as writes
-were added (4.04–4.10 ms p50 with none, 5.34–5.47 at 50%), cause not established. Node lost 3.3, 11.7 and 23.8
-points of hit ratio (0.65, 0.58 and 0.48 extra misses per write); its median stayed a hit until 50%
-writes, and its service CPU rose 2.7 times, the writes' own share not separated. Runs measured 330–331,
-1,320–1,321 and 3,300–3,301 `PUT`s (Python) and 2,250–2,251, 9,000–9,001 and 22,501 (Node). The Node
-rows are a second session: the first (19:49–19:59) overlapped another workload's test runs (seen from
-19:55; when they began was not established), and two of its runs dropped iterations. A process of that workload, about one CPU, ran through
-this session too; every measured window had 0 dropped iterations, but the first 50% run dropped 48 in
-its warm-up (its window counts lie between the other two runs'), and this session's pre-warm dropped 17.
+were added (4.04–4.10 ms p50 with none, 5.34–5.47 at 50%), cause not established. Runs measured
+330–331, 1,320–1,321 and 3,300–3,301 `PUT`s (Python) and 2,250–2,251, 9,000–9,001 and 22,501 (Node).
+
+Node lost 3.3, 11.7 and 23.8 points of hit ratio (0.65, 0.58 and 0.48 extra misses per write; the same
+replay gave window misses within 1.1% of the measured ones). Its median was a hit up to 20% writes; at
+50% it sat where the classes meet (87–88% of hits and 2,013–2,394 misses at or below it). Its service
+CPU rose 2.7 times, the writes' own share not separated. These Node rows are a second session: the first
+(19:49–19:59) overlapped another workload's test runs (seen from 19:55; when they began was not
+established), and three of its runs dropped iterations, one only in its warm-up. That workload was
+still running in this session: its log counts one to two of the workload's processes at each run's
+start, two during three of the twelve runs (20% and 50% writes, and reads only, in the second round),
+and the load average reached 8.6, against 2.3–5.3 in the Node read-only session above. Every measured
+window had 0 dropped iterations, but the first 50% run dropped 48 in its warm-up (its window counts lie
+between the other two runs'), and the pre-warm dropped 17. The hit ratios are counts that the replay
+reproduces; the Node latencies, every p99 and the medians above included, were measured beside that
+workload, and nothing below rests on them.
 
 ### Find the bug
 
@@ -252,7 +263,8 @@ and §3.5 on requests with `Authorization`); [HTTP caching](http-caching.md) own
 
 **Reads that tolerate no staleness.** A balance or the stock left is read to make a decision. A copy can
 be behind by a whole TTL once a fill races a write (5.20 s in Python and 5.21 s in Node in [Invalidation
-strategies](cache-invalidation.md)' forced race, TTL 5 s), and no budget above 0 makes that safe. Read
+strategies](cache-invalidation.md)' forced race, TTL 5 s, from Part C's invalidation session on
+2026-12-22, readers polling every 10 ms), and no budget above 0 makes that safe. Read
 the store in the transaction that decides, with a version check or a row lock ([Phase 2 — Optimistic vs
 pessimistic concurrency
 control](../02-data/transactions-and-concurrency/optimistic-vs-pessimistic-locking.md)); a page that only
@@ -273,12 +285,13 @@ problem](../02-data/orms-and-access-layers/n-plus-one.md).
   (in-process). If most hit (75%), the median and the service's CPU fall, though the mean moved little.
 - **How does the hop compare with the work?** Where a hit costs half the uncached read or more (Node:
   0.58 against 1.01 ms), each hit saves little and 75% hits moved the mean by 0.09 ms: cache in process,
-  or not at all. Where a hit costs a quarter of the uncached read (Python: 0.80 against 3.35 ms), 60% hits
-  cut the mean by a third: a shared cache pays once the hit ratio is high.
-- **What is the write rate against the read rate?** At 5% of reads, write-invalidate cost Python 2.8
-  points of hit ratio and 0.03 ms at the median: cache with invalidation. At 20% Python's median more
-  than tripled (Node's rose 0.27 ms) and at 50% both medians rose by 1.6 ms or more: read the store, or
-  accept a TTL of lag instead of invalidating.
+  or not at all. Where a hit costs a quarter of the uncached read (Python, Zipf: 0.81 against 3.35 ms in
+  one session), 60% hits cut the mean by a third: a shared app cache pays once the hit ratio is high.
+- **What is the write rate against the read rate?** If writes are a few percent of reads, write-invalidate
+  costs little: at 5%, Python lost 2.8 points of hit ratio and 0.03 ms at the median, Node 3.3 points.
+  If writes approach half the reads, most of the cache's gain goes (Python: hit ratio 0.5951 to 0.4197,
+  median 0.88 to 4.06 ms): measure it against no cache at that write rate before keeping it, or weigh
+  TTL alone, which keeps entries but serves the old version for a TTL.
 - **Does the response depend on who asks?** If so, cache only what is identical for every viewer and run
   the check on every read, or key by viewer and accept a hit ratio divided by the viewers; if not, one
   shared entry is correct.
@@ -312,6 +325,8 @@ checked:
   the hit and miss costs above are this machine's; a longer hop raises both.
 - Popularity between uniform and Zipf s = 1, and traffic whose popularity drifts; only the two streams
   ran.
+- Whether the cache still beats no cache at writes of 20–50% of reads: S2 had no uncached arm. A `none`
+  arm at each write rate, in the same session, would settle it.
 - Write rates as bursts rather than a steady fraction, and TTL alone or write-through under the same write
   rates; only write-invalidate ran.
 - Redis's counters on a replica, in a cluster, or with `CLIENT TRACKING`; one standalone server ran.
