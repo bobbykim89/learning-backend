@@ -2,7 +2,7 @@
 title: "Negative caching, hot keys, cache penetration, sharding a cache"
 phase: 04-caching-and-performance
 status: learning
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 ## What it is
@@ -94,8 +94,7 @@ Node, distinct, Bloom filter        7.8 [7.8–7.8]            1 [1–1] (the fi
 
 The Node rows are one session, run again whole after a first session dropped iterations in several runs.
 In Python one repeated-ID, `NEG_TTL=60` run had a p99 of 261 ms, with Redis CPU 4.8 s in the window and
-196 requests answered after a Redis error (`SKIP`; cause not established); it was rerun in a later
-sitting.
+196 requests answered after a Redis error (`SKIP`; cause not established); it was rerun later.
 
 Negative caching cut the repeated stream to its first requests per ID (89 of 220 per second in Python)
 and did nothing for distinct IDs but store a key for each.
@@ -113,13 +112,15 @@ no negative caching                  below resolution (1st poll 200, all 20, bot
 NEG_TTL=5                            3.21 / 4.89 / 4.89         3.21 / 4.89 / 4.89
                                      (largest gap 26.9 ms)      (largest gap 11.9 ms)
 NEG_TTL=5, the creator deletes key   below resolution (1st poll 200, all 20, both runtimes)
-Bloom filter, no BF.ADD on create    all 20 still 404 at the 3 s timeout, both runtimes
-Bloom filter, BF.ADD on create       below resolution (1st poll 200, all 20, both runtimes)
+Bloom filter, not added on create    all 20 still 404 at the 3 s timeout, both runtimes
+Bloom filter, added on create        below resolution (1st poll 200, all 20, both runtimes)
 ```
 
-**Cache penetration and a Bloom filter.** `BF.RESERVE blog:ids:next 0.01 100000`, `BF.MADD` of every ID,
-then `RENAME` to `blog:ids`, so a read finds none or a whole one. `BF.EXISTS` answers `0` for a missing
-key as for an absent ID (Redis, BF.EXISTS), so a read sends `EXISTS` with it in one `MULTI`:
+**Cache penetration and a Bloom filter.** `BF.RESERVE blog:ids:next 0.01 100000`, read every ID, `BF.MADD`
+them, `RENAME` to `blog:ids`: a read finds none or a whole one. A create sends `BF.INSERT <key> NOCREATE
+ITEMS <id>` to both keys in one `MULTI`, so a row committed after the read reaches the new filter and a
+lost one stays lost; `BF.ADD` would create one holding only that ID (Redis, BF.ADD, BF.INSERT).
+`BF.EXISTS` answers `0` for a missing key too (Redis, BF.EXISTS), so a read sends `EXISTS` with it:
 
 ```python
     if BLOOM == "on":
@@ -134,16 +135,18 @@ key as for an absent ID (Redis, BF.EXISTS), so a read sends `EXISTS` with it in 
             pass  # fail open: the cache and the database answer as without the filter
 ```
 
-Node sends `cache.multi().exists(BLOOM_KEY).bf.exists(BLOOM_KEY, id.toString()).execTyped()` and
-answers `404` only when the first reply is `1` and the second `false`, inside the same fail-open `catch`.
-With the filter, 31 of 6,601 Python requests and 235 of about 45,000 Node requests in the window passed
-it and reached the database (0.47% and 0.52%, the same IDs in every run), against every request with
-negative caching alone, since every ID is new. Over 100,000 IDs known to be absent the measured
-false-positive rate was 0.52% against the configured 1%, and 0.06% against 0.1%; no present ID was
-reported absent. `BF.INFO` gives 137,944 bytes for capacity 100,000 at 1%, 197,856 at 0.1%. These runs
-sent `BF.EXISTS` alone, which gives each ID the same answer. But with the key deleted (as a restart
-without persistence or an eviction leaves it) that read answered `404` for 20 of 20 existing IDs in each
-runtime, one unloaded instance; with `EXISTS`, all 20 got `200` from the database until the `RENAME`.
+Node sends `cache.multi().exists(BLOOM_KEY).bf.exists(BLOOM_KEY, id.toString()).execTyped()` and answers
+`404` only when the first reply is `1` and the second `false`, inside the same fail-open `catch`. With
+the filter, 31 of 6,601 Python requests and 235 of about 45,000 Node requests in the window passed it and
+reached the database (0.47% and 0.52%, the same IDs in every run), against every request with negative
+caching alone, since every ID is new. Over 100,000 IDs known to be absent the measured false-positive
+rate was 0.52% against the configured 1%, and 0.06% against 0.1%; no present ID was reported absent.
+`BF.INFO` gives 137,944 bytes for capacity 100,000 at 1%, 197,856 at 0.1%. The load runs read with
+`BF.EXISTS` alone and the create checks used `BF.ADD`, the same while the filter is whole. Forced on one
+unloaded instance, 20 IDs per check, each runtime: key deleted (a restart without persistence, or an
+eviction), all 20 existing IDs answered `404`, none with `EXISTS`; then one `BF.ADD`, all 20 even with
+`EXISTS`, none with the `MULTI`. Created between a rebuild's read and its `RENAME`, all 20 new IDs
+answered `404` after it with `BF.ADD`, none with the `MULTI`, which left the create rows unchanged.
 
 **A hot key.** On three shards by consistent hashing, 26568 (8.24% of requests) lands on b. Two fixes,
 for that key only: an in-process copy for 1 s (`HOT_FIX=near`), or three copies, its key with `#0`–`#2`
@@ -163,12 +166,11 @@ Node, copies     18,482 [18,361–18,499] 18,820 [18,680–18,829] 19,471 [19,34
 One Node copies run dropped 56 measured iterations, with p99 70 ms and every shard's CPU near 1.6 s
 (cause not established); it is left out, and the arm's third run is a rerun in a later sitting.
 
-With no fix, 26568's reads were 15.4% of b's commands in Python and 17.7% in Node,
-and b used the most CPU (Python 0.264 s in the window against 0.224 and 0.236; Node 1.048 s against 0.899
-and 0.943). The 1 s copy sent 26568 to b about once a second (29 of 564 reads in Python, 30 of 3,751 in
-Node) and left b with a third of the commands; the three copies did the same by spreading 26568 over all
-three. At these rates no shard is near its limit, about one CPU-second in 30 s: what the fixes change is
-b's share, which decides which shard runs out first as load grows.
+With no fix, 26568's reads were 15.4% of b's commands in Python and 17.7% in Node, and b used the most
+CPU (Python 0.264 s against 0.224 and 0.236; Node 1.048 s against 0.899 and 0.943). The 1 s copy sent
+26568 to b about once a second (29 of 564 reads in Python, 30 of 3,751 in Node) and left b with a third
+of the commands; so did the three copies, by spreading it over all three. No shard is near its limit here
+(about one CPU-second in 30 s); the fixes change b's share, which decides which one saturates first.
 
 **Sharding.** Both services pick a shard from the first four bytes of the key's MD5, by modulo or on a
 ring with 100 points per shard:
@@ -229,9 +231,8 @@ Node before      434.0/s [431.8–444.7]  0.001 [0–0.016]          0.69 [0.68�
 Node after       808.0/s [807.0–809.5]  0.387 [0.387–0.387]      0.88 [0.87–0.90] / 2.73 [2.71–3.83]
 ```
 
-In two Node runs some requests answered `SKIP` before the recorded stop time; in one of them the recorded
-stop ended 225 ms before it was issued, so the two timestamps disagree. Cause not established; the
-"after" figures agree across all three runs.
+In two Node runs some requests answered `SKIP` before the recorded stop; in one, the stop was recorded as
+ending 225 ms before it was issued (cause not established). The "after" figures agree in all three runs.
 
 The share matches the requests whose key maps to b in that stretch, computed from the ring and the
 stream (0.382 Python, 0.387 Node): b held a third of the keys, but 26568 added 8% of the requests. The
@@ -336,25 +337,23 @@ sends every request to the database.
 - **Invisible creates.** A cached `404` hides a new row until its TTL ends; nothing reports it.
 - **Keys for nothing.** Negative entries for distinct absent IDs fill memory and, under `allkeys-lru`,
   can evict entries that hold data (not measured here).
-- **A Bloom filter out of step.** IDs created without `BF.ADD` answer `404` until the filter is rebuilt.
-  A lost or evicted filter reads as empty, so a read without `EXISTS` answers `404` for every article.
+- **A Bloom filter out of step.** IDs not added on create, or not to a rebuild's key, answer `404` until
+  the next rebuild; every ID does once the filter is lost (read without `EXISTS`) or `BF.ADD` revives it.
 - **A hot shard.** CPU and commands concentrate where the hot key lives; a per-shard dashboard shows it,
   a cluster-wide one hides it.
-- **Routing that differs between processes**, by hash seed (the Find the bug), by shard order in
-  configuration, or by version of the hashing code: every instance fills its own copy, and the hit ratio
-  falls with no error.
+- **Routing that differs between processes**, by hash seed (the Find the bug), configured shard order or
+  hashing-code version: each instance fills its own copy, and the hit ratio falls with no error.
 - **A lost shard** sends its keys to the database until it is back, then refills from empty.
 - **Cost:** one Redis server per shard to run and watch; the filter's memory and its rebuild job.
 
 ## Open questions / to verify
 
 Checked here: every number and snippet above, and that `redis:8.12.2` answers `BF.RESERVE`, `BF.ADD`,
-`BF.EXISTS` and `RENAME` of a filter (its module list includes `bf`). Not checked:
+`BF.INSERT … NOCREATE`, `BF.EXISTS` and `RENAME` of a filter (its module list includes `bf`). Not checked:
 
 - Redis Cluster: 16,384 hash slots, multi-key commands only within one slot, hash tags `{...}` to put
   keys in one slot, and resharding while serving: from the docs, nothing here ran on a cluster.
-- Ejecting a dead shard from the ring (its keys move to the next shard and refill), and Facebook's Gutter
-  pool; neither was built.
+- Ejecting a dead shard from the ring (its keys move to the next shard and refill); not built.
 - `redis-cli --hotkeys` and `OBJECT FREQ` under an LFU policy to find hot keys; not run.
 - Scalable Bloom filters past their capacity (`EXPANSION`), and Cuckoo filters (which can delete).
 - Managed Redis services' module and command support.
@@ -365,6 +364,7 @@ Checked here: every number and snippet above, and that `redis:8.12.2` answers `B
 - Bloom, ["Space/Time Trade-offs in Hash Coding with Allowable Errors"](https://doi.org/10.1145/362686.362692), CACM 13(7), 1970 (not read here; cited for the idea)
 - Karger et al., ["Consistent Hashing and Random Trees"](https://www.cs.princeton.edu/courses/archive/fall09/cos518/papers/chash.pdf), STOC 1997, abstract (read 2026-12-22)
 - Nishtala et al., ["Scaling Memcache at Facebook"](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf), NSDI 2013, §3.1, §3.2.3, §3.3 (read 2026-12-22)
+- Redis, ["BF.ADD"](https://redis.io/docs/latest/commands/bf.add/) and ["BF.INSERT"](https://redis.io/docs/latest/commands/bf.insert/): a missing key, `NOCREATE` (read 2026-12-23)
 - Redis, ["BF.EXISTS"](https://redis.io/docs/latest/commands/bf.exists/): return information (read 2026-12-23)
 - Redis, ["BF.RESERVE"](https://redis.io/docs/latest/commands/bf.reserve/): error rate, capacity, scaling (read 2026-12-22)
 - Redis, ["Scale with Redis Cluster"](https://redis.io/docs/latest/operate/oss_and_stack/management/scaling/): hash slots, hash tags (read 2026-12-22; not run)
