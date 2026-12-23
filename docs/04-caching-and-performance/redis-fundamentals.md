@@ -161,14 +161,13 @@ occupies memory.
 
 **Eviction policies against the curve.** A replay harness, run inside the Redis container (Node 24.24.0,
 node-redis 6.4.0), sent the reference stream in order through the read path's commands (GET; on a miss,
-SET with `EX 3600`, so nothing expired) to a fresh Redis per run, at 9,700–18,500 requests a second. As
-in [Cache theory](cache-theory.md), the first 100,000 requests warmed the cache, then `CONFIG
-RESETSTAT`; the hit ratio counts the last 900,000, and `INFO stats` equalled the harness's count in
-every run. The replays wrote filler values with each article's JSON length, not article JSON;
-`MEMORY USAGE` averaged 6,807.1 B per key for both. Entry count: `maxmemory` less the empty server's
-1.6–1.8 MB, over the 6,855 bytes above, predicts 961–987 entries at 8 MB and 9,527–9,553 at 64 MB; sampled `DBSIZE` averaged 986–1,004 and
-9,570–9,659. The model is `cache-theory`'s simulation of the matching exact policy at each cell's own
-entry count. Three runs per cell, median [min–max]:
+SET with `EX 3600`, so nothing expired) to a fresh Redis per run, at 9,700–18,500 requests a second. As in
+[Cache theory](cache-theory.md), the first 100,000 requests warmed the cache, then `CONFIG RESETSTAT`; the hit
+ratio counts the last 900,000, and `INFO stats` equalled the harness's count in every run. The replays wrote
+filler of each article's JSON length, not JSON (`MEMORY USAGE` averaged 6,807.1 B per key for both). Entry
+count: `maxmemory` less the empty server's 1.6–1.8 MB, over the 6,855 bytes above, predicts 961–987 entries at 8
+MB and 9,527–9,553 at 64 MB; sampled `DBSIZE` averaged 986–1,004 and 9,570–9,659. The model is `cache-theory`'s
+simulation of the matching exact policy at each cell's own entry count. Three runs per cell, median [min–max]:
 
 ```text
                      8 MB (986–1,004 entries)             64 MB (9,570–9,659 entries)
