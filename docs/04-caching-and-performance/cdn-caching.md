@@ -259,8 +259,8 @@ code does not control, so every write needs a purge that reaches every variant a
 serving shows old data by design; a personalised response stored there leaks; and what a request saw
 depends on which location and object age, which is harder to debug. For origin-only caching
 ([Redis](redis-fundamentals.md), [in-process](in-process-caching.md)): keys are the code's own, and Redis
-is invalidated in one place, where an in-process cache must be reached instance by instance ([In-process
-caching](in-process-caching.md)). Against: every request still makes the network trip and needs the
+is invalidated in one place, where an in-process cache must be reached instance by instance (In-process
+caching). Against: every request still makes the network trip and needs the
 origin up.
 
 **A long stale window, or a short one.** Long: outages and slow revalidations are hidden for what is
