@@ -269,20 +269,25 @@ async def apply_forever(cache: Redis, db: psycopg.AsyncConnection) -> None:
 
 <details><summary>Answer</summary>
 
-Two consumers in one group split the stream, so two writes to one article can go to different
-workers, and the database keeps whichever transaction commits last, not whichever write came last.
-Forced with 2 s injected into worker A between its `XREADGROUP` and its transaction: A alone ran while
-`race-old` was written to article 26568; once A had read it, B started and `race-new` was written; B
-applied it, then A applied the older one. 10 of 10 trials ended with `race-old` in the database while the
-cache served `race-new`, which readers lose when the entry expires; the Node worker, 10 of 10. Fix: apply
-a write only if it is newer than the row; use this as `APPLY`:
+Two consumers in one group split the stream, so two writes to one article can go to different workers,
+and the database keeps whichever transaction commits last, not whichever write came last. Forced with 2 s
+injected into worker A between its `XREADGROUP` and its transaction: A alone ran while `race-old` was
+written to article 26568; once A had read it, B started and `race-new` was written; B applied it, then A
+applied the older one. 10 of 10 trials ended with `race-old` in the database while the cache served
+`race-new`, which readers lose when the entry expires; the Node worker, 10 of 10. Fix: apply a write only
+if its stream entry ID (`<ms>-<seq>`, assigned by Redis in the `MULTI` that set the cache) is above the
+last one applied, kept in two `bigint` columns (default 0); pass each article's last entry ID with its
+write as `ms` and `seq`, and use this as `APPLY`:
 
 ```python
-APPLY_GUARDED = """UPDATE articles SET title = %(title)s, updated_at = to_timestamp(%(at)s / 1000.0)
-WHERE id = %(id)s AND updated_at < to_timestamp(%(at)s / 1000.0)"""
+APPLY_ORDERED = """UPDATE articles SET title = %(title)s, updated_at = to_timestamp(%(at)s / 1000.0),
+wb_ms = %(ms)s, wb_seq = %(seq)s WHERE id = %(id)s AND (wb_ms, wb_seq) < (%(ms)s, %(seq)s)"""
 ```
 
-Same forcing: 0 of 10 in each runtime. One consumer per partition of articles also keeps order.
+Same forcing in one later session, on a busy host: 0 of 10 in each runtime (unguarded, 10 of 10).
+Guarding on the timestamp (`updated_at < to_timestamp(at / 1000.0)`) also gave 0 of 10, but two entries
+`XADD`ed with one `at`, the second once the first was applied, kept the older title 10 of 10 under it, 0
+of 10 under the entry ID, each runtime. One consumer per partition of articles also keeps order.
 
 </details>
 
@@ -337,8 +342,8 @@ were most misses. A longer TTL with invalidation on write may buy more.
 
 - **Write-behind loses what Redis held** (17–34 acknowledged writes per kill) and refuses writes while
   Redis is down.
-- **Write-behind reorders writes across consumers:** the Find the bug, 10 of 10 when forced. Its version
-  is the application's clock, read before the `MULTI`, so instances with skewed clocks order by clock.
+- **Write-behind reorders writes across consumers:** the Find the bug, 10 of 10 when forced; a guard on
+  `at` instead drops a write in the same millisecond as the last applied (10 of 10) and trusts clocks.
 - **Write-through's `SET` can fail after the commit:** the response is `204`, the old version stays.
 - **Refresh-ahead's reloads run outside any request,** holding pool connections and CPU.
 - **Read-through hides the cache:** a slow Redis shows up in every caller at once.
@@ -353,8 +358,7 @@ Checked here: every snippet and number above (mypy 2.5.0, TypeScript 7.1.2, stri
   costs per write. Every run here had persistence off.
 - Where the names come from: data grids such as Oracle Coherence document read-through, write-behind
   and refresh-ahead; not read here.
-- Ordering by the stream entry ID, which Redis assigns in the same `MULTI` as the `SET`, instead of the
-  application's clock; not tried.
+- Ordering across a stream recreated after Redis is lost, or across several streams; not tried.
 - Refresh-ahead at other fractions and TTLs (only 0.2 of 10 s ran); `XACKDEL` (on the `XREADGROUP`
   page) in place of `XACK` plus `XDEL`; pub/sub or `CLIENT TRACKING` to tell a cache about writes.
 
@@ -362,4 +366,5 @@ Checked here: every snippet and number above (mypy 2.5.0, TypeScript 7.1.2, stri
 
 - Nishtala et al., ["Scaling Memcache at Facebook"](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf), NSDI 2013, §2 (read 2026-12-22)
 - Redis, ["Transactions"](https://redis.io/docs/latest/develop/using-commands/transactions/): serialized execution, no rollback (read 2026-12-22)
+- Redis, ["XADD"](https://redis.io/docs/latest/commands/xadd/): entry ID format `<ms>-<seq>` (read 2026-12-23)
 - Redis, ["XREADGROUP"](https://redis.io/docs/latest/commands/xreadgroup/): consumer groups split a stream; ID `0` re-reads pending entries (read 2026-12-22)
