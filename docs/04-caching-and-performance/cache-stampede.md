@@ -22,7 +22,7 @@ The fixes differ in who recomputes and what everyone else gets meanwhile:
 | none | about 1 + rate × recompute time | recompute too |
 | **singleflight**: one recompute per key per process, shared by its callers | one per instance | wait for that recompute |
 | a lock in Redis (`SET NX PX`): one holder recomputes | one, while the lock holds | wait (re-read the key), or serve the old value |
-| **probabilistic early expiry** (XFetch): a read recomputes before expiry with a probability that rises as expiry nears | about one | read the current entry |
+| **probabilistic early expiry** (XFetch): a read recomputes before expiry with a probability that rises as expiry nears | one or more (means 3.18 and 2.05 here) | read the current entry |
 | jittered TTLs: each TTL drawn from a range | spreads keys filled together | — |
 
 The lock here only saves work: if two requests both hold it, the cost is a second recompute. Locks whose
@@ -134,7 +134,7 @@ async function fillLocked(client: Client, key: string, id: bigint): Promise<Read
 the old value (`old`): each entry is a hash `{b: body, x: fresh-until}`, written with `HSET` and `PEXPIRE`
 in one `MULTI` and kept 60 s past `x`; a read past `x` tries the lock, the holder recomputes in its own
 request, and every loser answers the old `b` at once. **XFetch** stores the recompute time `d` (ms) with
-the body and reads both and `PTTL` in one `MULTI`; a hit recomputes early when `-d × β × ln(u) ≥` the
+the body and reads the entry and its remaining lifetime in one `MULTI`; a hit recomputes early when `-d × β × ln(u) ≥` the
 remaining TTL, `u` uniform in (0, 1], with β = 1, the paper's default (Figure 3).
 
 **Results.** Recomputes per expiry: the median of each run's expiries, then median [min–max] over the
@@ -159,18 +159,18 @@ Node 1,500/s, two instances
   XFetch, β = 1           2 [1–3]        2.05, 6       202.2      4.7 / 203.5 / 4.15       0.83     5.61
 ```
 
-Every run sent its full rate with no dropped iterations. Node's session used 1,000 pre-allocated k6 VUs;
-an earlier Node session with 100 dropped iterations in three arms and is not used. With no guard,
-recomputes per expiry follow rate × recompute time: Python's mean of 4.33 against 1 + 18.1 × 0.206 ≈ 4.7,
-Node's 27.50 against 1 + 123.7 × 0.202 ≈ 26. Singleflight held them to one per instance, two. The lock
-held them to one; waiting losers paid the recompute in latency, while losers serving the old value
-answered at once and only the holder waited (in Python 26568's own p99 stays about 208 ms: the holder's).
-Once in 18 Node expiries the lock let a second recompute through, starting 203 ms after the first, as it
-finished; one candidate is a request that read the key just before the store and took the lock just after
-the release, which re-reading the key after taking the lock would close. XFetch at β = 1 lowered them
-(mean 3.18 in Python, 2.05 in Node, from 4.33 and 27.50): the request that decides early recomputes for
-the whole 200 ms, and requests in that time can decide early too. Without the injected wait there was
-little to prevent: a mean of 1.00 per expiry in Python and 1.06 in Node.
+Every run sent its full rate with no dropped iterations. The Node rows come from a second Node session
+with 1,000 pre-allocated k6 VUs; the first, with 100, dropped iterations in three arms, and its stampede
+rows are not used (its Find the bug runs, below, dropped none). With no guard, recomputes per expiry
+follow rate × recompute time: Python's mean of 4.33 against 1 + 18.1 × 0.206 ≈ 4.7, Node's 27.50 against
+1 + 123.7 × 0.202 ≈ 26. Singleflight held them to one per instance, two. The lock held them to one;
+waiting losers paid the recompute in latency, while losers serving the old value answered at once and
+only the holder waited (in Python 26568's own p99 stays about 208 ms: the holder's). Once in 18 Node
+expiries the lock let a second recompute through, starting 203 ms after the first, as it finished (see
+Open questions). XFetch at β = 1 lowered them in Node, run medians 2 [1–3] against 27 [27–27]; in Python
+no difference was measured, 3 [2–5] against 4 [4–4]. The request that decides early recomputes for the
+whole 200 ms, and requests in that time can decide early too. Without the injected wait there was little
+to prevent: a mean of 1.00 per expiry in Python and 1.06 in Node.
 
 **Part B's duplicates.** [In-process caching](in-process-caching.md) counted the same race in an
 in-process cache, in its own session (Phase 4 Part B): no duplicate loads in Python at 110 req/s per
@@ -184,23 +184,26 @@ service filled every other key itself under the same rule. Database queries per 
 1 s windows, medians of three runs:
 
 ```text
-                     median   peak near 12 s   near 24 s   near 36 s   queries in the window
-Python, fixed        114      169              135         129         3,392
-Python, jitter 0.2   113      138              126         124         3,379
-Node, fixed          519      771              626         579         15,863
-Node, jitter 0.2     525      607              562         553         15,848
+                     Python, fixed        Python, jitter 0.2   Node, fixed            Node, jitter 0.2
+median               114 [114–114]        113 [113–114]        519 [518–521]          525 [525–528]
+peak near 12 s       169 [169–170]        138 [132–139]        771 [771–774]          607 [606–611]
+peak near 24 s       135 [135–136]        126 [125–126]        626 [619–627]          562 [559–563]
+peak near 36 s       129 [128–129]        124 [122–126]        579 [578–581]          553 [545–561]
+peak / median        1.48 [1.48–1.49]     1.22 [1.16–1.23]     1.49 [1.48–1.49]       1.16 [1.15–1.16]
+queries in window    3,392 [3,391–3,401]  3,379 [3,376–3,394]  15,863 [15,859–15,908] 15,848 [15,789–15,863]
 ```
 
-Fixed, the bulk-loaded keys missed together at 12 s, 1.48 times the median in Python and 1.49 in Node,
-and echoed at 24 and 36 s; jittered, the peak was 1.22 and 1.16 times the median, and the window's
-total did not change: jitter moves refills, it does not remove them. Filled by traffic from an empty
-cache instead, the peaks with fixed TTLs were already low (1.16 times the median in Python, 1.15 in
-Node): those fills were spread out, and so were their expiries.
+Fixed, the bulk-loaded keys missed together at 12 s and echoed at 24 and 36 s; jittered, the peaks were
+lower, and no difference was measured in the window's total: jitter moved refills, it did not remove
+them. A separate session filled the cache by traffic alone, from an empty cache with no bulk load (same
+settings otherwise). There no difference was measured between fixed and jittered TTLs: peak / median 1.16
+[1.16–1.18] against 1.18 [1.12–1.18] in Python, and in Node 1.15 [1.15–1.15] against 1.08 and 1.17 (two
+runs: the third dropped 4,014 iterations and is left out).
 
 ### Find the bug
 
-XFetch in the TypeScript service. `storeHash` writes `{b, d}` and its TTL in one `MULTI` (`HSET`,
-`PEXPIRE` with `ARTICLE_TTL` = 5 s in ms), and `XFETCH_BETA` is 1:
+XFetch in the TypeScript service. `storeHash` writes `{b, d}` and its TTL in one `MULTI`;
+`ARTICLE_TTL` is 5 s and `XFETCH_BETA` is 1:
 
 ```typescript
 /** {b: body, d: its recompute time in ms}. A hit recomputes early when -d * beta * ln(u) reaches the
@@ -232,11 +235,12 @@ async function readXfetch(client: Client, key: string, id: bigint): Promise<Read
 `TTL` answers the remaining time in whole seconds; `d` is in milliseconds. Compared as milliseconds, an
 entry with 4.2 s left looks about 4 ms from expiry, and near its end 1 ms or 0 ms, so reads recompute
 early far more often than β = 1 intends, on every key. Nothing fails, and `tsc --strict` passes it: both
-replies are numbers. Two instances at 1,500 req/s, no injected wait, three runs each: 26568 was
-recomputed 47 [43–49] times in the 30 s window, against 6 [6–7] with the fix; early recomputes over all
-keys were 3,368 [3,276–3,433] per run (pre-warm and warm-up included) against 12 [10–16]; article queries
-reached the database 20,139 [20,129–20,157] times in the window against 18,904 [18,896–18,904]. Fix: read
-the remaining TTL in the same unit as `d`:
+replies are numbers. Two instances at 1,500 req/s, no injected wait, three runs each, from the first Node
+session (100 pre-allocated VUs; none of these six runs dropped an iteration): 26568 was recomputed 47
+[43–49] times in the 30 s window, against 6 [6–7] with the fix; early recomputes over all keys were 3,368
+[3,276–3,433] per run (pre-warm and warm-up included) against 12 [10–16]; article queries reached the
+database 20,139 [20,129–20,157] times in the window against 18,904 [18,896–18,904]. Fix: read the
+remaining TTL in the same unit as `d`:
 
 ```typescript
     [[body, delta], remaining] = await client.multi().hmGet(key, ["b", "d"]).pTTL(key).execTyped(); // MULTI/EXEC: the entry and its remaining TTL
@@ -250,9 +254,10 @@ above comes from.
 ## Tradeoffs & when it's wrong
 
 **Nothing, or a guard.** For nothing: no code, no extra commands, and a miss costs one recompute when
-rate × recompute time is well under one (1 per expiry at 3.8 ms here). Against: the count grows with
-both, and the duplicates arrive together on the database at the moment it lost its cache (27 recomputes
-of a 200 ms query per Node expiry). A guard pays for keys whose rate × recompute time nears one.
+rate × recompute time is well under one (1 per expiry at 18.1 req/s × 3.8 ms, two instances, here).
+Against: the count grows with both, and the duplicates arrive together on the database at the moment it
+lost its cache (27 recomputes of a 200 ms query per expiry at 123.7 req/s, two instances). A guard pays
+for keys whose rate × recompute time nears one.
 
 **Singleflight or a lock in Redis.** For singleflight: a few lines, no network round trip, no state
 outside the process, nothing to expire or release; per-instance, it caps recomputes at the number of
@@ -271,29 +276,34 @@ answer. Against: readers get the pre-expiry version until the refresh lands, ent
 `GRACE_S` past their freshness, an entry holds its freshness time (so instance clocks must agree), and
 each fill is `HSET` and `PEXPIRE` in a `MULTI` (4.49 commands per request).
 
-**XFetch or a lock.** For XFetch: no lock, no waiting, no extra key; the entry is refreshed before it
-expires, so a request rarely misses. Against: several requests can decide early within one recompute time
-(3.18 per expiry in Python, 2.05 in Node, against 4.33 and 27.50 with no guard), every read is a `MULTI`
-with `PTTL` (6.35 commands per request), it must know the recompute time, and it does nothing for a key
-that is not yet cached. Use it where an early recompute is cheap and a lock round trip on every miss is
-not.
+**XFetch or a lock.** For XFetch: no lock state, no waiting, nothing to release; the entry is refreshed
+before it expires, so other readers keep getting hits (Node near-expiry p99 4.7 ms against 84.9 with
+waiting losers). Against: several requests can decide early within one recompute time (run medians 2
+[1–3] in Node against 27 with no guard, and no difference measured in Python), every read is a `MULTI`
+with `PTTL` (6.35 commands per request in Python, 5.61 in Node, against 2.80 and 2.31 for the lock), it
+must know the recompute time, and it does nothing for a key that is not yet cached. In Python the lock
+with losers serving the old value beat it on all three: 1 recompute against 3, near-expiry p99 10.5 ms
+against 206.8, 4.49 commands against 6.35. XFetch is the choice when no lock state is wanted and the
+extra commands on every read are cheap; where Redis commands cost, the lock costs fewer.
 
 **Jitter.** For: one line, and synchronized expiry of keys filled together turns into a spread. Against:
 an entry can now live 20% past the TTL, so the bound on how far behind a copy can be grows by as much
-(the mean TTL is unchanged, and the hit ratio did not fall: 0.4848 fixed, 0.4874 jittered in Python); it
-does nothing for one hot key, nor for keys whose fills traffic already spreads.
+(the mean TTL is unchanged, and the hit ratio did not fall: 0.4848 [0.4847–0.4848] fixed, 0.4874
+[0.4858–0.4880] jittered in Python); it does nothing for one hot key, and with keys filled by traffic
+alone no difference was measured.
 
 ### What would change the answer
 
-- **Is rate × recompute time for the hottest key near one or above?** If so, guard it: here 18 req/s ×
-  206 ms gave 4 recomputes per expiry, 124 req/s × 202 ms gave 27. Well below one, a guard buys nothing.
+- **Is rate × recompute time for the hottest key near one or above?** If so, guard it: with two instances,
+  18 req/s × 206 ms gave 4 recomputes per expiry and 124 req/s × 202 ms gave 27. Well below one, a guard buys nothing.
 - **How many instances share the cache?** A few: singleflight caps recomputes at their number for no
   network cost. Many, or a recompute the database cannot take that many times at once: a lock in Redis.
 - **Can a reader be given the version from before expiry?** If so, serve the old value and let one
   request refresh: nobody but the holder waits. If every read must be current, losers wait, and pay up to
   a recompute time in latency.
-- **Are many keys filled at the same moment (a deploy, a flush, a bulk load)?** Then jitter their TTLs;
-  if entries are filled one at a time by traffic, their expiries are already spread.
+- **Are many keys filled at the same moment (a deploy, a flush, a bulk load)?** Then jitter their TTLs:
+  after a bulk load it cut the peak from 1.48 to 1.22 times the median in Python, 1.49 to 1.16 in Node.
+  If keys are filled by traffic, jitter is optional: no difference was measured there.
 - **Is a miss of every key expensive, or only some?** Only some: guard those keys alone, since a lock or
   XFetch adds Redis commands to every miss or read it covers. Every key: guard the whole read path.
 
@@ -304,8 +314,9 @@ does nothing for one hot key, nor for keys whose fills traffic already spreads.
   a duplicate recompute, which is the whole cost here, unlike a lock that guards data.
 - **Releasing someone else's lock.** A plain `DEL` after an expired lock removes the next holder's lock.
   `DELEX lock IFEQ token` deletes only while the value is still this holder's token, in one command.
-- **Waiting is load too.** Each waiting loser re-reads Redis every 10 ms; about 25 losers per Node
-  expiry make about 2,500 reads a second of one key for 200 ms (estimated from the rate, not counted).
+- **Waiting is load too.** Each waiting loser re-reads Redis every 10 ms until the fill lands. Counted
+  per run (six expiries): 153 [152–171] Node requests and 21 [21–21] Python requests were answered after
+  waiting, about 25 and 3.5 per expiry, each re-reading up to about 20 times in a 200 ms recompute.
 - **Serving old forever.** If every refresh fails, lock-old serves the old body until `GRACE_S` ends.
   Count `OLD` answers and alert on their age.
 - **XFetch with the TTL and the recompute time in different units** recomputes early all the time,
@@ -322,6 +333,11 @@ Checked here: every number and snippet above. Not checked:
 - XFetch with β other than 1, or with the recompute moved to the background; the paper says β "can be
   increased for even better guarantees against stampedes, if earlier expirations are not a concern".
 - The lock-old refresh in the background instead of in the holder's request.
+- The second recompute once in 18 Node expiries under the lock (unforced; an earlier session saw one
+  under lock-old too). One candidate: a request reads the key just before the holder stores it and takes
+  the lock just after the release. The run that would test it: inject a delay (say 250 ms) between the
+  miss read and `take_lock`, count duplicates in k of N expiries, then re-read the key after taking the
+  lock and expect 0 of N.
 - `DELEX` is documented since Redis 8.4.0; `redis:8.12.2` answered it here; managed Redis services were
   not checked, and redis-py marks its `delex` experimental.
 - Singleflight in a threaded runtime, where the map itself needs a lock.

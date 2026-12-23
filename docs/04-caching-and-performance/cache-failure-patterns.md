@@ -82,30 +82,40 @@ Two streams of absent IDs only. *Repeated*: the reference stream with every ID m
 each ID once, from 1,000,001. Database queries per second over the window, and Redis keys at the end:
 
 ```text
-                          Python 220/s               Node 1,500/s
-                          queries/s   Redis keys     queries/s   Redis keys
-repeated, 404 not cached  220.2       0              1,496.1     0
-repeated, NEG_TTL=60      89.1        3,885          373.1       17,093
-distinct, NEG_TTL=60      220.1       8,801          1,500.6     60,000
-distinct, Bloom filter    1.0         1 (filter)     7.8         1 (filter)
+                                    queries/s                Redis keys at the end
+Python, repeated, 404 not cached    220.2 [219.4–220.2]      0 [0–0]
+Python, repeated, NEG_TTL=60        89.1 [88.9–89.2]         3,885 [3,885–3,885]
+Python, distinct, NEG_TTL=60        220.1 [219.4–220.2]      8,801 [8,800–8,801]
+Python, distinct, Bloom filter      1.0 [1.0–1.0]            1 [1–1] (the filter)
+Node, repeated, 404 not cached      1,500.7 [1,500.3–1,501.0] 0 [0–0]
+Node, repeated, NEG_TTL=60          373.6 [373.6–373.8]      17,093 [17,093–17,093]
+Node, distinct, NEG_TTL=60          1,501.1 [1,501.0–1,501.1] 60,001 [60,000–60,001]
+Node, distinct, Bloom filter        7.8 [7.8–7.8]            1 [1–1] (the filter)
 ```
+
+The Node rows are one session, run again whole after a first session dropped iterations in several runs.
+In Python one repeated-ID, `NEG_TTL=60` run had a p99 of 261 ms, with Redis CPU 4.8 s in the window and
+196 requests answered after a Redis error (`SKIP`; cause not established); it was rerun in a later
+sitting.
 
 Negative caching cut the repeated stream to its first requests per ID (89 of 220 per second in Python)
 and did nothing for distinct IDs but store a key for each.
 
 **A row created while its `404` is cached.** Per trial: a new ID gets one `GET` (with `NEG_TTL` above 0
-it caches the `404`), a wait uniform in 0–4 s, then the row is inserted; a reader polls every 10 ms on one
-connection until it gets a `200`. Seconds a reader still got `404` after the insert returned, 20 trials,
-one unloaded instance:
+it caches the `404`), a wait uniform in 0–4 s, then the row is inserted; a reader polls every 10 ms on
+one connection until it gets a `200`. The largest gap between polls was 29.8 ms in Python and 12.1 ms in
+Node, which is the resolution. Seconds a reader still got `404` after the insert returned, 20 trials, one
+unloaded instance:
 
 ```text
                                      still 404 after the insert returned, s: median / p99 / max
-                                     Python                Node
-no negative caching                  0 / 0 / 0             0 / 0 / 0
-NEG_TTL=5                            3.21 / 4.89 / 4.89    3.21 / 4.89 / 4.89
-NEG_TTL=5, the creator deletes key   0 / 0 / 0             0 / 0 / 0
-Bloom filter, no BF.ADD on create    all 20 at the 3 s timeout, both runtimes
-Bloom filter, BF.ADD on create       0 / 0 / 0             0 / 0 / 0
+                                     Python                     Node
+no negative caching                  below resolution (1st poll 200, all 20, both runtimes)
+NEG_TTL=5                            3.21 / 4.89 / 4.89         3.21 / 4.89 / 4.89
+                                     (largest gap 26.9 ms)      (largest gap 11.9 ms)
+NEG_TTL=5, the creator deletes key   below resolution (1st poll 200, all 20, both runtimes)
+Bloom filter, no BF.ADD on create    all 20 still 404 at the 3 s timeout, both runtimes
+Bloom filter, BF.ADD on create       below resolution (1st poll 200, all 20, both runtimes)
 ```
 
 **Cache penetration and a Bloom filter.** `BF.RESERVE blog:ids 0.01 100000` and `BF.MADD` of every
@@ -141,14 +151,19 @@ appended, read in turn, which hash to a, b and c (`HOT_FIX=copies`). Commands ea
 window:
 
 ```text
-             commands each shard served in the window       b's share of all commands
-             Python: a / b / c        Node: a / b / c       Python   Node
-no fix       2,980 / 3,666 / 3,181    17,110 / 21,151 / 18,064   0.373    0.375
-near, 1 s    2,980 / 3,128 / 3,181    17,235 / 17,603 / 18,224   0.337    0.332
-copies, 3    3,167 / 3,289 / 3,369    18,482 / 18,820 / 19,471   0.335    0.331
+                 a                     b                     c                     b's share
+Python, no fix   2,980 [2,978–2,980]   3,666 [3,663–3,669]   3,181 [3,181–3,181]   0.373 [0.373–0.373]
+Python, near     2,980 [2,977–2,980]   3,128 [3,128–3,131]   3,181 [3,181–3,181]   0.337 [0.337–0.337]
+Python, copies   3,167 [3,166–3,167]   3,289 [3,287–3,290]   3,369 [3,369–3,370]   0.335 [0.335–0.335]
+Node, no fix     17,110 [17,107–17,228] 21,151 [21,145–21,322] 18,064 [18,061–18,074] 0.375 [0.375–0.377]
+Node, near       17,235 [17,118–17,250] 17,603 [17,462–17,610] 18,224 [18,075–18,229] 0.332 [0.332–0.332]
+Node, copies     18,482 [18,361–18,499] 18,820 [18,680–18,829] 19,471 [19,341–19,477] 0.331 [0.331–0.331]
 ```
 
-Medians of three runs. With no fix, 26568's reads were 15.4% of b's commands in Python and 17.7% in Node,
+One Node copies run dropped 56 measured iterations, with p99 70 ms and every shard's CPU near 1.6 s
+(cause not established); it is left out, and the arm's third run is a rerun in a later sitting.
+
+With no fix, 26568's reads were 15.4% of b's commands in Python and 17.7% in Node,
 and b used the most CPU (Python 0.264 s in the window against 0.224 and 0.236; Node 1.048 s against 0.899
 and 0.943). The 1 s copy sent 26568 to b about once a second (29 of 564 reads in Python, 30 of 3,751 in
 Node) and left b with a third of the commands; the three copies did the same by spreading 26568 over all
@@ -207,12 +222,16 @@ Over the 100,000 article keys, the two runtimes gave identical counts:
 SKIP`). Before the stop, and from 1 s after it to the end of the window, medians of three runs:
 
 ```text
-                 to the database   SKIP share   GET p50 / p99 ms
-Python before    96.2/s            0            0.96 / 5.89
-Python after     140.7/s           0.382        3.18 / 5.55
-Node before      434.0/s           0.001        0.69 / 3.75
-Node after       808.0/s           0.387        0.88 / 2.73
+                 to the database        SKIP share               GET p50 / p99 ms
+Python before    96.2/s [96.1–97.0]     0 [0–0]                  0.96 [0.96–0.96] / 5.89 [5.79–5.92]
+Python after     140.7/s [140.4–141.0]  0.382 [0.382–0.383]      3.18 [3.16–3.21] / 5.55 [5.54–5.60]
+Node before      434.0/s [431.8–444.7]  0.001 [0–0.016]          0.69 [0.68–0.70] / 3.75 [3.32–3.94]
+Node after       808.0/s [807.0–809.5]  0.387 [0.387–0.387]      0.88 [0.87–0.90] / 2.73 [2.71–3.83]
 ```
+
+In two Node runs some requests answered `SKIP` before the recorded stop time; in one of them the recorded
+stop ended 225 ms before it was issued, so the two timestamps disagree. Cause not established; the
+"after" figures agree across all three runs.
 
 The share matches the requests whose key maps to b in that stretch, computed from the ring and the
 stream (0.382 Python, 0.387 Node): b held a third of the keys, but 26568 added 8% of the requests. The
@@ -264,7 +283,7 @@ The snippet is `ring_ftb.py`, which ran (`RING_HASH=builtin`); the fix is the se
 ## Tradeoffs & when it's wrong
 
 **Negative caching, or not caching misses.** For negative caching: a repeated absent ID costs a Redis
-read instead of a query (database queries 220 → 89 per second in Python, 1,496 → 373 in Node), and one
+read instead of a query (database queries 220 → 89 per second in Python, 1,501 → 374 in Node), and one
 line in the fill. Against: an ID created while its `404` is cached stays invisible for up to the negative
 TTL unless the creator deletes the key (up to 4.89 s here with a 5 s TTL); every distinct absent ID takes
 a key (60,000 keys from one Node run of distinct IDs); and it does nothing for IDs requested once. For
