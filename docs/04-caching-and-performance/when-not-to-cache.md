@@ -284,9 +284,11 @@ problem](../02-data/orms-and-access-layers/n-plus-one.md).
   the median read is a miss and slower than no cache: take the cache out or make the lookup cheaper
   (in-process). If most hit (75%), the median and the service's CPU fall, though the mean moved little.
 - **How does the hop compare with the work?** Where a hit costs half the uncached read or more (Node:
-  0.58 against 1.01 ms), each hit saves little and 75% hits moved the mean by 0.09 ms: cache in process,
-  or not at all. Where a hit costs a quarter of the uncached read (Python, Zipf: 0.81 against 3.35 ms in
-  one session), 60% hits cut the mean by a third: a shared app cache pays once the hit ratio is high.
+  0.58 against 1.01 ms), each hit saves little latency: 75% hits moved the mean by 0.09 ms and p99 rose.
+  Keep the shared app cache for what it takes off the service's CPU (31% here) and the database
+  ([Cache failure patterns](cache-failure-patterns.md)), or move hot entries in process. Where a hit
+  costs a quarter of the uncached read (Python, Zipf: 0.81 against 3.35 ms in one session), 60% hits cut
+  the mean by a third: a shared app cache pays once the hit ratio is high.
 - **What is the write rate against the read rate?** If writes are a few percent of reads, write-invalidate
   costs little: at 5%, Python lost 2.8 points of hit ratio and 0.03 ms at the median, Node 3.3 points.
   If writes approach half the reads, most of the cache's gain goes (Python: hit ratio 0.5951 to 0.4197,

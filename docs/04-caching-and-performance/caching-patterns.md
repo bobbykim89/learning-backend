@@ -321,12 +321,17 @@ were most misses. A longer TTL with invalidation on write may buy more.
   in total. High, or in bursts past the database: write-behind absorbs it, if its losses are acceptable.
 - **Can an acknowledged write be lost?** No: commit to the store first (plain or write-through). Yes,
   up to the last interval's writes: write-behind, with Redis persistence measured for that loss.
-- **Must readers see a write at once?** If so, write-through or write-behind; if a TTL of the old version
-  is acceptable, a plain write with expiry or invalidation.
+- **Must readers see a write at once?** If so, every fill and the writer's own store must refuse an older
+  version (versioned values, the writer storing the new body, or leases: 0 of 20 in [Invalidation
+  strategies](cache-invalidation.md)). Without that, a fill that loaded the row before the commit can land
+  after the writer: forced against delete-after-commit there, it kept the old title a whole TTL, 20 of 20;
+  write-through was not forced here. Write-behind is at once only through the cache: its database was up
+  to 0.95 s behind ([Consistency implications](cache-consistency.md)). If a TTL of the old version is
+  acceptable, a plain write with expiry.
 - **Are expiries of hot entries a large share of misses?** If so, refresh-ahead removes them for extra
   reloads; if first reads dominate, as here, it buys a few points.
 - **Can more than one worker apply writes?** If so, the apply must be conditional on a version, or the
-  stream partitioned by article; one worker needs neither.
+  stream partitioned by article (not run here); one worker needs neither.
 
 ## Failure modes & operational cost
 

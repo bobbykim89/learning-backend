@@ -354,9 +354,10 @@ the thread-safety and worker quotes against the current documentation. Not check
 - That FastAPI runs a plain `def` route in a thread pool is from its documentation, not run here.
 - Load balancers that route by key (consistent hashing) give each instance a disjoint share of the keys,
   so N caches would hold N different sets. Not measured; only round-robin was run.
-- [Invalidation](cache-invalidation.md) broadcast to every instance; what keeps Node's RSS high after churn; bounding by
-  bytes. None was run. Every Redis round trip went through Docker Desktop's port forwarding; on a real
-  network the gap between an in-process hit and a Redis hit will differ.
+- What keeps Node's RSS high after churn; bounding by bytes. Neither was run. The invalidation broadcast
+  to every instance is now measured in [Invalidation strategies](cache-invalidation.md). Every Redis
+  round trip went through Docker Desktop's port forwarding; on a real network the gap between an
+  in-process hit and a Redis hit will differ.
 
 ## Sources
 

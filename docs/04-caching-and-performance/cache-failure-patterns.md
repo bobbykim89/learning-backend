@@ -328,8 +328,8 @@ sends every request to the database.
   the keys going from 2 to 3 shards where modulo moved two thirds; with a fixed shard count, modulo is
   as good and simpler.
 - **Can the database take a shard's share of the load at once?** If not, size for the loss of a shard
-  or send a lost shard's keys to a small spare pool rather than the database (Facebook's Gutter); if it
-  can, a lost shard is a miss storm it absorbs.
+  or send a lost shard's keys to a small spare pool rather than the database (Facebook's Gutter, from
+  Nishtala et al. §3.3; not built here); if it can, a lost shard is a miss storm it absorbs.
 
 ## Failure modes & operational cost
 

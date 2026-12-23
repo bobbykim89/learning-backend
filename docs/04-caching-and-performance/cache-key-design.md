@@ -270,8 +270,9 @@ serves some readers someone else's response.
 - **Can IDs exceed 2^53, or arrive in more than one spelling?** If so, build the key from a parsed
   integer of the right width (`int`, `bigint`), never from the URL's text or from `Number`; if IDs stay
   below 2^53 and have one spelling, any parse gives the same key and the choice does not matter.
-- **Are values small?** Under about 200 bytes, key length is most of each entry: keep keys short or hash
-  the long part; with kilobyte bodies, length barely matters.
+- **Are values small?** Under about 200 bytes (a threshold not measured here: only 100-byte values were,
+  where a 171-byte key nearly doubled the entry), key length is most of each entry: keep keys short or
+  hash the long part; with kilobyte bodies, length barely matters.
 
 ## Failure modes & operational cost
 

@@ -166,11 +166,12 @@ follow rate × recompute time: Python's mean of 4.33 against 1 + 18.1 × 0.206 �
 1 + 123.7 × 0.202 ≈ 26. Singleflight held them to one per instance, two. The lock held them to one;
 waiting losers paid the recompute in latency, while losers serving the old value answered at once and
 only the holder waited (in Python 26568's own p99 stays about 208 ms: the holder's). Once in 18 Node
-expiries the lock let a second recompute through, starting 203 ms after the first, as it finished (see
-Open questions). XFetch at β = 1 lowered them in Node, run medians 2 [1–3] against 27 [27–27]; in Python
-no difference was measured, 3 [2–5] against 4 [4–4]. The request that decides early recomputes for the
-whole 200 ms, and requests in that time can decide early too. Without the injected wait there was little
-to prevent: a mean of 1.00 per expiry in Python and 1.06 in Node.
+expiries the lock let a second recompute through, on the other instance, starting 203 ms after the first,
+as it finished; each instance still recomputed once per expiry in all 18 (see Open questions). XFetch at
+β = 1 lowered them in Node, run medians 2 [1–3] against 27 [27–27]; in Python no difference was
+measured, 3 [2–5] against 4 [4–4]. The request that decides early recomputes for the whole 200 ms, and
+requests in that time can decide early too. Without the injected wait there was little to prevent: a
+mean of 1.00 per expiry in Python and 1.06 in Node.
 
 **Part B's duplicates.** [In-process caching](in-process-caching.md) counted the same race in an
 in-process cache, in its own session (Phase 4 Part B): no duplicate loads in Python at 110 req/s per
@@ -335,9 +336,10 @@ Checked here: every number and snippet above. Not checked:
 - The lock-old refresh in the background instead of in the holder's request.
 - The second recompute once in 18 Node expiries under the lock (unforced; an earlier session saw one
   under lock-old too). One candidate: a request reads the key just before the holder stores it and takes
-  the lock just after the release. The run that would test it: inject a delay (say 250 ms) between the
-  miss read and `take_lock`, count duplicates in k of N expiries, then re-read the key after taking the
-  lock and expect 0 of N.
+  the lock just after the release. The duplicate ran on the other instance, starting about 2 ms after
+  the holder's recompute ended, which fits this candidate but does not establish it. The run that would
+  test it: inject a delay (say 250 ms) between the miss read and `take_lock`, count duplicates in k of N
+  expiries, then re-read the key after taking the lock and expect 0 of N.
 - `DELEX` is documented since Redis 8.4.0; `redis:8.12.2` answered it here; managed Redis services were
   not checked, and redis-py marks its `delex` experimental.
 - Singleflight in a threaded runtime, where the map itself needs a lock.

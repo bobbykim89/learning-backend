@@ -198,8 +198,8 @@ Varnish, Redis, in-process, no gap   0/5.01/5.01      0/5.01/5.01        0      
 - **Front first,** Varnish refetched from A's in-process layer before it was emptied and kept the old
   response for its `max-age`: every write, 4.8 s.
 - **In-process before Redis,** a read of A in the pause refilled the in-process layer from Redis's old
-  copy, which A then served until the next write (7.3 s median, 20 of 20). The last write was still old
-  when the run ended 12 s later, so the maximum is a lower bound.
+  copy, which A then served until the next write (7.1 s median straight to A, 7.3 s through Varnish, 20
+  of 20). The last write was still old when the run ended 12 s later, so the maximum is a lower bound.
 - **Each layer before the one in front of it** (Redis, in-process, Varnish): 0 in every write.
 - **Without the pause,** front first still left an old response in 1 (Python) and 5 (Node) of 20 writes:
   the window is a round trip, not nothing.
