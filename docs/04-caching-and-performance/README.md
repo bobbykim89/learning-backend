@@ -108,3 +108,38 @@ Files are created when the topic is studied — see [CLAUDE.md](../../CLAUDE.md)
 > `caching-patterns.md` covers where reads and writes go; the staleness each pattern produces, and the budget for it, is in [Consistency implications](cache-consistency.md).
 
 > `latency-statistics.md` covers percentile maths and tail amplification; generating load and the measuring errors it can introduce are in [Load testing](load-testing.md).
+
+> `cache-invalidation.md` covers when and how cache entries are removed, including invalidation sent after a commit; publishing that message reliably is [Phase 6 — The dual-write problem and the transactional outbox pattern](../06-async-and-distributed/transactional-outbox.md), or [Phase 6 — Change Data Capture](../06-async-and-distributed/change-data-capture.md) from the database's log.
+
+## Chapter build
+
+**Build:** One article-read service over PostgreSQL, in the runtime of your choice: 100,000 articles with
+Markdown bodies rendered to HTML on every read, and an edit endpoint that changes a title. Measure it before
+changing anything: an open-model load test at a fixed arrival rate below saturation, reporting p50, p95 and
+p99 over three runs, and a profile that names the hot path. Then add caching one layer at a time, measuring
+after each: HTTP caching headers behind a local reverse proxy (Varnish or nginx), then a Redis cache-aside
+layer in the service. Make the most-read article expire under load until the database shows a stampede, fix
+it, and measure again. Last, write down how far behind an edited article may be served, and measure how far
+behind it actually is, through every layer.
+
+**Exercises:** Measuring first draws on [Latency statistics](latency-statistics.md),
+[Load testing](load-testing.md), [Queueing theory](queueing-theory.md) for choosing a rate below
+saturation, and [Profiling](profiling.md). Deciding what to cache, and where, uses
+[Cache theory](cache-theory.md), [The cache hierarchy](cache-hierarchy.md),
+[HTTP caching](http-caching.md), [CDN caching](cdn-caching.md),
+[Redis fundamentals](redis-fundamentals.md) and [Caching patterns](caching-patterns.md). The edit endpoint
+forces [Cache key design](cache-key-design.md) and [Invalidation strategies](cache-invalidation.md). The
+expiring article is [Cache stampede](cache-stampede.md), and the budget is
+[Consistency implications](cache-consistency.md). A layer that does not pay for itself is
+[Knowing when not to cache](when-not-to-cache.md).
+
+**Done when:** A table gives p50, p95, p99 and hit ratio for no cache, the proxy alone, and the proxy with
+Redis, each the median of three runs at the same arrival rate with its min–max spread, and each hit ratio
+from the cache's own counters agrees with the client's count. The stampede is reproduced: at one expiry of
+the most-read article, the database runs the article query more than once, counted from
+`pg_stat_statements` or the service's own counter, and after the fix it runs it once per expiry on each
+instance. A staleness budget in seconds is written down before measuring, then the time from each edit's
+response to the last read that returned the old title, through every layer, over at least 20 edits, has a
+maximum within the budget.
+
+**Result:** _Not built yet._

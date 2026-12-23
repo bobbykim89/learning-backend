@@ -352,8 +352,8 @@ recomputes everything each time; a job can recompute only what changed, if it ca
 
 ## Open questions / to verify
 
-Checked in this session: every snippet and number above (mypy 2.5.0 and TypeScript 7.1.2, strict), the
-locks in `pg_locks`, and the quotes against the PostgreSQL 18 documentation. Not checked:
+Checked in the sessions behind this topic: every snippet and number above (mypy 2.5.0 and TypeScript 7.1.2, strict),
+the locks in `pg_locks`, and the quotes against the PostgreSQL 18 documentation. Not checked:
 
 - Incremental view maintenance in any PostgreSQL release or extension (not checked); rebuilding a read
   model beside the live one and swapping it in, and the trigger rollup under REPEATABLE READ or

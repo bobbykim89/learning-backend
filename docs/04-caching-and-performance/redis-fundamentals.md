@@ -161,13 +161,13 @@ occupies memory.
 
 **Eviction policies against the curve.** A replay harness, run inside the Redis container (Node 24.24.0,
 node-redis 6.4.0), sent the reference stream in order through the read path's commands (GET; on a miss,
-SET with `EX 3600`, so nothing expired) to a fresh Redis per run, at 9,700–18,500 requests a second. As
-in [Cache theory](cache-theory.md), the first 100,000 requests warmed the cache, then `CONFIG
-RESETSTAT`; the hit ratio counts the last 900,000, and `INFO stats` equalled the harness's count in
-every run. Entry count: `maxmemory` less the empty server's 1.6–1.8 MB, over the 6,855 bytes above,
-predicts 961–987 entries at 8 MB and 9,527–9,553 at 64 MB; sampled `DBSIZE` averaged 986–1,004 and
-9,570–9,659. The model is `cache-theory`'s simulation of the matching exact policy at each cell's own
-entry count. Three runs per cell, median [min–max]:
+SET with `EX 3600`, so nothing expired) to a fresh Redis per run, at 9,700–18,500 requests a second. As in
+[Cache theory](cache-theory.md), the first 100,000 requests warmed the cache, then `CONFIG RESETSTAT`; the hit
+ratio counts the last 900,000, and `INFO stats` equalled the harness's count in every run. The replays wrote
+filler of each article's JSON length, not JSON (`MEMORY USAGE` averaged 6,807.1 B per key for both). Entry
+count: `maxmemory` less the empty server's 1.6–1.8 MB, over the 6,855 bytes above, predicts 961–987 entries at 8
+MB and 9,527–9,553 at 64 MB; sampled `DBSIZE` averaged 986–1,004 and 9,570–9,659. The model is `cache-theory`'s
+simulation of the matching exact policy at each cell's own entry count. Three runs per cell, median [min–max]:
 
 ```text
                      8 MB (986–1,004 entries)             64 MB (9,570–9,659 entries)
@@ -292,8 +292,8 @@ deploy; its memory is sized apart from the service; and an entry is removed in o
 lookup is a round trip (a hit took 0.80 ms in Python and 0.58 ms in Node here), latency now depends on
 another server and on client settings easy to leave at their defaults, and the server has to be run,
 monitored and failed over. For an in-process cache: a lookup costs no hop and nothing to operate.
-Against: each instance holds its own copy, warms from nothing on every start, and serves its own
-staleness ([In-process caching](in-process-caching.md)).
+Against: each instance holds its own copy, warms from nothing on every start, and serves data as far
+behind as its own last load ([In-process caching](in-process-caching.md)).
 
 **Which policy.** On this stream `allkeys-lfu` beat `allkeys-lru` at both sizes (12.2 points at 8 MB,
 4.0 at 64 MB, 5.35 paced), because requests were independent draws from fixed popularities, where

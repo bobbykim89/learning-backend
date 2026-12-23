@@ -70,9 +70,10 @@ in-process, Redis, Varnish, a Varnish no-op), then Node's, in an order rotated e
 s warm-up then 30 s measured (6,600 Python and 45,000 Node requests); every run had 0 dropped iterations
 and 0 failures. Figures are the median [min–max] of the three rounds; percentiles use integer nearest
 rank. Load average 0.47–4.0. Another process's test run overlapped round 1's Node runs
-(18:55:20–18:57:59, from the load monitor); round 1's Node figures differed from rounds 2–3's by at most
-0.01 ms at p50 and mean and 0.08 ms at p99, in both directions, so no effect was measured. An earlier
-session that another process disturbed was discarded.
+(18:55:20–18:57:59, from the load monitor); round 1's Node figures fell outside the range of rounds 2–3
+by at most 0.01 ms at p50 and mean and 0.08 ms at p99 (distances from that range, not round-against-round
+differences), so no effect was measured. An earlier session that another process disturbed was
+discarded.
 
 **Cache state.** Every cached run started empty (a new process, a Redis `FLUSHALL`, a new Varnish
 container), and the warm-up replays the stream positions just before the measured window, so the window
